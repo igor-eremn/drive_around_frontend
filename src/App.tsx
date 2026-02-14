@@ -1,7 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import MapTiles from "./components/r3f/MapTiles";
+import ClickTogglePanel from "./components/panels/ClickTogglePanel";
+import { useComms } from "./comms/CommsContext";
 import { useAppStore } from "./store/useAppStore";
 
 const CAMERA_DISTANCE = Math.sqrt(200);
@@ -9,13 +11,55 @@ const CAMERA_DISTANCE = Math.sqrt(200);
 
 export default function App() {
   const grid = useAppStore((state) => state.grid);
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [showPanelButton, setShowPanelButton] = useState(false);
+  const comms = useComms();
 
   useEffect(() => {
-    console.log("Current grid:", grid);
+    if (grid) {
+      console.log("[app] stage: grid ready", grid.width, grid.height);
+      return;
+    }
+    console.log("[app] stage: waiting for grid from backend");
   }, [grid]);
+
+  useEffect(() => {
+    let timer: number | undefined;
+    if (!panelOpen) {
+      timer = window.setTimeout(() => {
+        setShowPanelButton(true);
+      }, 320);
+    } else {
+      timer = window.setTimeout(() => {
+        setShowPanelButton(false);
+      }, 0);
+    }
+    return () => {
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [panelOpen]);
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-sky-200 text-slate-900">
+      {showPanelButton ? (
+        <button
+          type="button"
+          onClick={() => setPanelOpen(true)}
+          className="absolute left-4 top-4 z-20 rounded-md border border-slate-200 bg-white/90 px-3 py-1 text-sm font-semibold text-slate-700 shadow hover:bg-white"
+        >
+          Show Status
+        </button>
+      ) : null}
+      <ClickTogglePanel
+        open={panelOpen}
+        onClose={() => setPanelOpen(false)}
+        connectionState={comms.connectionState}
+        connected={comms.connected}
+        reconnectAttempt={comms.reconnectAttempt}
+        lastRead={comms.lastRead}
+        lastWrite={comms.lastWrite}
+        logs={comms.logs}
+      />
       <div className="sky-gradient pointer-events-none absolute inset-0">
         <div className="sky-cloud cloud-one" />
         <div className="sky-cloud cloud-two" />
@@ -36,6 +80,11 @@ export default function App() {
           maxPolarAngle={Math.PI / 2 - 0.5}
         />
       </Canvas>
+      {!grid ? (
+        <div className="pointer-events-none absolute left-1/2 top-5 -translate-x-1/2 rounded-md bg-white/70 px-3 py-1 text-xs font-semibold text-slate-700">
+          Waiting for map from backend...
+        </div>
+      ) : null}
     </div>
   );
 }

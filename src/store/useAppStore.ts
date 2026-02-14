@@ -1,10 +1,12 @@
 import { create } from "zustand";
-import { createInitialGrid, type Grid } from "./grid";
+import type { Grid } from "./grid";
 
 type AppState = {
-  grid: Grid;
+  grid: Grid | null;
+  setGrid: (grid: Grid) => void;
 };
 
-export const useAppStore = create<AppState>(() => ({
-  grid: createInitialGrid(),
+export const useAppStore = create<AppState>((set) => ({
+  grid: null,
+  setGrid: (grid) => set({ grid }),
 }));

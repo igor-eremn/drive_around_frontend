@@ -1,0 +1,201 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { CommsContext, type CommsLogEntry } from "./CommsContext";
+import type { Grid, Tile, TileType } from "../store/grid";
+import { useAppStore } from "../store/useAppStore";
+
+type Envelope = {
+  type: string;
+  data?: unknown;
+};
+
+function isTileType(value: unknown): value is TileType {
+  return value === "road" || value === "house" || value === "empty";
+}
+
+function isTile(value: unknown): value is Tile {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as { type?: unknown };
+  return isTileType(candidate.type);
+}
+
+function parseGridPayload(value: unknown): Grid | null {
+  if (typeof value !== "object" || value === null) return null;
+  const candidate = value as {
+    width?: unknown;
+    height?: unknown;
+    tiles?: unknown;
+  };
+
+  if (typeof candidate.width !== "number" || typeof candidate.height !== "number") {
+    return null;
+  }
+  if (!Array.isArray(candidate.tiles)) return null;
+  if (candidate.tiles.length !== candidate.height) return null;
+
+  for (const row of candidate.tiles) {
+    if (!Array.isArray(row) || row.length !== candidate.width) return null;
+    for (const tile of row) {
+      if (!isTile(tile)) return null;
+    }
+  }
+
+  return {
+    width: candidate.width,
+    height: candidate.height,
+    tiles: candidate.tiles as Tile[][],
+  };
+}
+
+type CommsProviderProps = {
+  children: ReactNode;
+};
+
+const WS_URL = import.meta.env.VITE_BACKEND_WS_URL ?? "ws://localhost:8080/ws";
+const MAX_LOGS = 14;
+
+export default function CommsProvider({ children }: CommsProviderProps) {
+  const setGrid = useAppStore((state) => state.setGrid);
+  const [connected, setConnected] = useState(false);
+  const [connectionState, setConnectionState] = useState<
+    "connecting" | "connected" | "disconnected" | "reconnecting"
+  >("connecting");
+  const [reconnectAttempt, setReconnectAttempt] = useState(0);
+  const [lastRead, setLastRead] = useState("-");
+  const [lastWrite, setLastWrite] = useState("-");
+  const [logs, setLogs] = useState<CommsLogEntry[]>([]);
+  const wsRef = useRef<WebSocket | null>(null);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stoppedRef = useRef(false);
+  const socketSessionRef = useRef(0);
+
+  const addLog = (direction: CommsLogEntry["direction"], message: string) => {
+    const entry: CommsLogEntry = {
+      ts: new Date().toLocaleTimeString(),
+      direction,
+      message,
+    };
+    setLogs((prev) => [entry, ...prev].slice(0, MAX_LOGS));
+  };
+
+  useEffect(() => {
+    stoppedRef.current = false;
+
+    const connect = (isRetry: boolean) => {
+      setConnectionState(isRetry ? "reconnecting" : "connecting");
+      addLog("state", isRetry ? "Reconnecting to backend" : "Connecting to backend");
+      console.log("[comms] stage: connecting", WS_URL, isRetry ? "(retry)" : "");
+
+      const ws = new WebSocket(WS_URL);
+      const sessionId = socketSessionRef.current + 1;
+      socketSessionRef.current = sessionId;
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (sessionId !== socketSessionRef.current) return;
+        setReconnectAttempt(0);
+        setConnectionState("connected");
+        addLog("state", "Connected");
+        console.log("[comms] stage: connected");
+        setConnected(true);
+        if (reconnectTimerRef.current) {
+          clearTimeout(reconnectTimerRef.current);
+          reconnectTimerRef.current = null;
+        }
+
+        const requestMap: Envelope = { type: "grid.request", data: {} };
+        const payload = JSON.stringify(requestMap);
+        ws.send(payload);
+        setLastWrite("grid.request");
+        addLog("write", "grid.request");
+        console.log("[comms] stage: requested map");
+      };
+
+      ws.onmessage = (event) => {
+        if (sessionId !== socketSessionRef.current) return;
+        // console.log("[comms] stage: message received", event.data);
+
+        let envelope: Envelope;
+        try {
+          envelope = JSON.parse(event.data) as Envelope;
+        } catch {
+          addLog("read", "ignored non-json message");
+          console.log("[comms] stage: message ignored (not json)");
+          return;
+        }
+
+        setLastRead(envelope.type ?? "unknown");
+        addLog("read", envelope.type ?? "unknown");
+
+        if (envelope.type === "grid.init") {
+          const grid = parseGridPayload(envelope.data);
+          if (!grid) {
+            addLog("read", "grid.init invalid payload");
+            console.log("[comms] stage: grid.init invalid payload");
+            return;
+          }
+
+          setGrid(grid);
+          addLog("state", `grid saved ${grid.width}x${grid.height}`);
+          console.log("[comms] stage: grid saved to zustand", grid);
+        }
+      };
+
+      ws.onerror = (event) => {
+        if (sessionId !== socketSessionRef.current) return;
+        addLog("state", "Socket error");
+        console.log("[comms] stage: socket error", event);
+      };
+
+      ws.onclose = (event) => {
+        if (sessionId !== socketSessionRef.current) return;
+        if (wsRef.current === ws) {
+          wsRef.current = null;
+        }
+        setConnected(false);
+        setConnectionState("disconnected");
+        addLog("state", `Disconnected (${event.code})`);
+        console.log("[comms] stage: disconnected", event.code, event.reason);
+
+        if (stoppedRef.current) return;
+        if (reconnectTimerRef.current) {
+          clearTimeout(reconnectTimerRef.current);
+        }
+
+        setReconnectAttempt((prev) => {
+          const next = prev + 1;
+          const delayMs = Math.min(5000, 1000 * next);
+          addLog("state", `Retry in ${delayMs}ms`);
+          reconnectTimerRef.current = setTimeout(() => connect(true), delayMs);
+          return next;
+        });
+      };
+    };
+
+    connect(false);
+
+    return () => {
+      stoppedRef.current = true;
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      if (wsRef.current) {
+        wsRef.current.close();
+      }
+    };
+  }, [setGrid]);
+
+  const value = useMemo(
+    () => ({
+      connected,
+      connectionState,
+      reconnectAttempt,
+      lastRead,
+      lastWrite,
+      logs,
+    }),
+    [connected, connectionState, reconnectAttempt, lastRead, lastWrite, logs],
+  );
+
+  return <CommsContext.Provider value={value}>{children}</CommsContext.Provider>;
+}

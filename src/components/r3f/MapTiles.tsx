@@ -45,6 +45,8 @@ export default function MapTiles() {
   const grid = useAppStore((state) => state.grid);
 
   const grouped = useMemo(() => {
+    if (!grid) return { road: [], house: [], empty: [] };
+
     const offsetX = (grid.width * (TILE_SIZE + TILE_GAP) - TILE_GAP) / 2;
     const offsetZ = (grid.height * (TILE_SIZE + TILE_GAP) - TILE_GAP) / 2;
 
@@ -74,6 +76,8 @@ export default function MapTiles() {
 
     return { road, house, empty };
   }, [grid]);
+
+  if (!grid) return null;
 
   return (
     <>

@@ -1,11 +1,27 @@
 type ClickTogglePanelProps = {
   open: boolean;
   onClose: () => void;
+  connectionState?: string;
+  connected?: boolean;
+  reconnectAttempt?: number;
+  lastRead?: string;
+  lastWrite?: string;
+  logs?: Array<{
+    ts: string;
+    direction: "read" | "write" | "state";
+    message: string;
+  }>;
 };
 
 export default function ClickTogglePanel({
   open,
   onClose,
+  connectionState = "disconnected",
+  connected = false,
+  reconnectAttempt = 0,
+  lastRead = "-",
+  lastWrite = "-",
+  logs = [],
 }: ClickTogglePanelProps) {
   return (
     <aside
@@ -17,7 +33,7 @@ export default function ClickTogglePanel({
     >
       <div className="flex h-full flex-col p-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold">Test Panel</h2>
+          <h2 className="text-base font-semibold">Comms Status</h2>
           <button
             type="button"
             onClick={onClose}
@@ -26,8 +42,34 @@ export default function ClickTogglePanel({
             Close
           </button>
         </div>
-        <div className="mt-4 text-sm text-slate-600">
-          Click the cube to toggle this panel.
+        <div className="mt-4 space-y-2 text-sm text-slate-700">
+          <div className="rounded-md bg-slate-100 p-2">
+            <div className="font-medium">Socket</div>
+            <div className={connected ? "text-emerald-700" : "text-rose-700"}>
+              {connectionState}
+            </div>
+          </div>
+          <div className="rounded-md bg-slate-100 p-2">
+            <div>Last write: {lastWrite}</div>
+            <div>Last read: {lastRead}</div>
+            <div>Retry count: {reconnectAttempt}</div>
+          </div>
+        </div>
+        <div className="mt-4 min-h-0 flex-1">
+          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Activity
+          </div>
+          <div className="h-full overflow-auto rounded-md border border-slate-200 bg-white p-2 text-xs text-slate-700">
+            {logs.length === 0 ? (
+              <div>No events yet.</div>
+            ) : (
+              logs.map((entry, idx) => (
+                <div key={`${entry.ts}-${entry.message}-${idx}`} className="mb-1">
+                  [{entry.ts}] {entry.direction}: {entry.message}
+                </div>
+              ))
+            )}
+          </div>
         </div>
       </div>
     </aside>
