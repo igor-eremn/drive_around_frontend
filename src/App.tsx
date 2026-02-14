@@ -1,35 +1,29 @@
-import { useState } from 'react'
-import reactLogo from './assets/react.svg'
-import viteLogo from '/vite.svg'
-import './App.css'
+import { useEffect } from "react";
+import { Canvas } from "@react-three/fiber";
+import { OrbitControls } from "@react-three/drei";
+import MapTiles from "./components/r3f/MapTiles";
+import { useAppStore } from "./store/useAppStore";
 
-function App() {
-  const [count, setCount] = useState(0)
+export default function App() {
+  const grid = useAppStore((state) => state.grid);
+
+  useEffect(() => {
+    console.log("Current grid:", grid);
+  }, [grid]);
 
   return (
-    <>
-      <div>
-        <a href="https://vite.dev" target="_blank">
-          <img src={viteLogo} className="logo" alt="Vite logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
+    <div className="relative h-screen w-screen overflow-hidden bg-slate-100 text-slate-900">
+      <div className="pointer-events-none absolute inset-0">
+        <div className="absolute -left-40 -top-40 h-[520px] w-[520px] rounded-full bg-emerald-200/60 blur-3xl" />
+        <div className="absolute right-0 top-16 h-[420px] w-[420px] rounded-full bg-sky-200/60 blur-3xl" />
+        <div className="absolute bottom-0 left-1/3 h-[520px] w-[520px] rounded-full bg-indigo-100/70 blur-3xl" />
       </div>
-      <h1>Vite + React</h1>
-      <div className="card">
-        <button onClick={() => setCount((count) => count + 1)}>
-          count is {count}
-        </button>
-        <p>
-          Edit <code>src/App.tsx</code> and save to test HMR
-        </p>
-      </div>
-      <p className="read-the-docs">
-        Click on the Vite and React logos to learn more
-      </p>
-    </>
-  )
+      <Canvas className="h-full w-full" camera={{ position: [6, 8, 10] }}>
+        <ambientLight intensity={0.6} />
+        <directionalLight position={[5, 10, 5]} intensity={1.2} />
+        <MapTiles />
+        <OrbitControls />
+      </Canvas>
+    </div>
+  );
 }
-
-export default App

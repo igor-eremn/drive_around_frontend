@@ -1,11 +1,10 @@
 import { create } from "zustand";
+import { createInitialGrid, type Grid } from "./grid";
 
 type AppState = {
-  count: number;
-  increment: () => void;
+  grid: Grid;
 };
 
-export const useAppStore = create<AppState>((set) => ({
-  count: 0,
-  increment: () => set((state) => ({ count: state.count + 1 })),
+export const useAppStore = create<AppState>(() => ({
+  grid: createInitialGrid(),
 }));
