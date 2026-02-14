@@ -12,6 +12,79 @@
   body {
     margin: 0;
     font-family: "Sora", "Space Grotesk", system-ui, sans-serif;
-    background: #020617;
+    background: #7ecbff;
   }
+}
+
+@keyframes cloudDriftA {
+  0% {
+    transform: translate3d(-6%, -2%, 0) scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translate3d(3%, 2%, 0) scale(1.08);
+    opacity: 0.68;
+  }
+  100% {
+    transform: translate3d(-6%, -2%, 0) scale(1);
+    opacity: 0.45;
+  }
+}
+
+@keyframes cloudDriftB {
+  0% {
+    transform: translate3d(4%, 0, 0) scale(1);
+    opacity: 0.3;
+  }
+  50% {
+    transform: translate3d(-5%, 3%, 0) scale(1.12);
+    opacity: 0.58;
+  }
+  100% {
+    transform: translate3d(4%, 0, 0) scale(1);
+    opacity: 0.3;
+  }
+}
+
+.sky-gradient {
+  background: linear-gradient(180deg, #8dd6ff 0%, #69bfff 45%, #9fddff 100%);
+}
+
+.sky-cloud {
+  position: absolute;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 45% 45%, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.15) 70%);
+  filter: blur(22px);
+}
+
+.cloud-one {
+  top: -12%;
+  left: -8%;
+  width: 46vw;
+  height: 28vh;
+  animation: cloudDriftA 14s ease-in-out infinite;
+}
+
+.cloud-two {
+  top: 8%;
+  right: -10%;
+  width: 40vw;
+  height: 24vh;
+  animation: cloudDriftB 18s ease-in-out infinite;
+}
+
+.cloud-three {
+  bottom: 6%;
+  left: 16%;
+  width: 52vw;
+  height: 30vh;
+  animation: cloudDriftA 22s ease-in-out infinite;
+}
+
+.cloud-four {
+  bottom: -14%;
+  right: 4%;
+  width: 38vw;
+  height: 24vh;
+  animation: cloudDriftB 16s ease-in-out infinite;
 }
