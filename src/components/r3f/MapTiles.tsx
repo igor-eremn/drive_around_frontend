@@ -1,10 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { Object3D, type InstancedMesh } from "three";
 import { useAppStore } from "../../store/useAppStore";
-
-const TILE_SIZE = 1;
-const TILE_HEIGHT = 0.1;
-const TILE_GAP = 0.06;
+import { TILE_HEIGHT, TILE_SIZE, gridToWorldPosition } from "./mapGeometry";
 
 type Position = [number, number, number];
 
@@ -47,18 +44,13 @@ export default function MapTiles() {
   const grouped = useMemo(() => {
     if (!grid) return { road: [], house: [], empty: [] };
 
-    const offsetX = (grid.width * (TILE_SIZE + TILE_GAP) - TILE_GAP) / 2;
-    const offsetZ = (grid.height * (TILE_SIZE + TILE_GAP) - TILE_GAP) / 2;
-
     const road: Position[] = [];
     const house: Position[] = [];
     const empty: Position[] = [];
 
     for (let y = 0; y < grid.height; y += 1) {
       for (let x = 0; x < grid.width; x += 1) {
-        const px = x * (TILE_SIZE + TILE_GAP) - offsetX + TILE_SIZE / 2;
-        const pz = y * (TILE_SIZE + TILE_GAP) - offsetZ + TILE_SIZE / 2;
-        const pos: Position = [px, TILE_HEIGHT / 2, pz];
+        const pos: Position = gridToWorldPosition(grid, x, y, 0, TILE_HEIGHT);
 
         switch (grid.tiles[y][x].type) {
           case "road":

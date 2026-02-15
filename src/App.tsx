@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import MapTiles from "./components/r3f/MapTiles";
+import AgentLayer from "./components/r3f/AgentLayer";
 import ClickTogglePanel from "./components/panels/ClickTogglePanel";
 import { useComms } from "./comms/CommsContext";
 import { useAppStore } from "./store/useAppStore";
@@ -70,6 +71,7 @@ export default function App() {
         <ambientLight intensity={0.6} />
         <directionalLight position={[5, 10, 5]} intensity={1.2} />
         <MapTiles />
+        <AgentLayer />
         <OrbitControls
           target={[0, 0, 0]}
           enablePan={false}
