@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CommsContext, type CommsLogEntry } from "./CommsContext";
 import type { Grid, Tile, TileType } from "../store/grid";
 import type { Agent } from "../store/useAppStore";
@@ -124,7 +124,7 @@ export default function CommsProvider({ children }: CommsProviderProps) {
     setLogs((prev) => [entry, ...prev].slice(0, MAX_LOGS));
   };
 
-  const setTickRate = (nextRate: number) => {
+  const setTickRate = useCallback((nextRate: number) => {
     const bounded = Math.min(50, Math.max(1, Math.round(nextRate)));
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -140,9 +140,9 @@ export default function CommsProvider({ children }: CommsProviderProps) {
     );
     setLastWrite("simulation.set_tick_rate");
     addLog("write", `simulation.set_tick_rate=${bounded}`);
-  };
+  }, []);
 
-  const sendControlMessage = (type: string) => {
+  const sendControlMessage = useCallback((type: string) => {
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       addLog("state", `cannot send ${type} while disconnected`);
@@ -151,11 +151,11 @@ export default function CommsProvider({ children }: CommsProviderProps) {
     ws.send(JSON.stringify({ type, data: {} }));
     setLastWrite(type);
     addLog("write", type);
-  };
+  }, []);
 
-  const pauseSimulation = () => sendControlMessage("simulation.pause");
-  const resumeSimulation = () => sendControlMessage("simulation.resume");
-  const restartSimulation = () => sendControlMessage("simulation.restart");
+  const pauseSimulation = useCallback(() => sendControlMessage("simulation.pause"), [sendControlMessage]);
+  const resumeSimulation = useCallback(() => sendControlMessage("simulation.resume"), [sendControlMessage]);
+  const restartSimulation = useCallback(() => sendControlMessage("simulation.restart"), [sendControlMessage]);
 
   useEffect(() => {
     stoppedRef.current = false;
