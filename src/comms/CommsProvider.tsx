@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CommsContext, type CommsLogEntry } from "./CommsContext";
-import type { Grid, Tile, TileType } from "../store/grid";
+import type { Grid, Tile, TileDir, TileType } from "../store/grid";
 import type { Agent } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 
@@ -13,10 +13,25 @@ function isTileType(value: unknown): value is TileType {
   return value === "road" || value === "house" || value === "empty";
 }
 
+function isTileDir(value: unknown): value is TileDir {
+  return (
+    value === "N" ||
+    value === "S" ||
+    value === "E" ||
+    value === "W" ||
+    value === "NE" ||
+    value === "NW" ||
+    value === "SE" ||
+    value === "SW"
+  );
+}
+
 function isTile(value: unknown): value is Tile {
   if (typeof value !== "object" || value === null) return false;
-  const candidate = value as { type?: unknown };
-  return isTileType(candidate.type);
+  const candidate = value as { type?: unknown; dir?: unknown };
+  if (!isTileType(candidate.type)) return false;
+  if (candidate.dir === undefined) return true;
+  return isTileDir(candidate.dir);
 }
 
 function parseGridPayload(value: unknown): Grid | null {
@@ -57,7 +72,6 @@ function parseAgentsPayload(value: unknown): Agent[] | null {
       id?: unknown;
       x?: unknown;
       y?: unknown;
-      dir?: unknown;
     };
     if (
       typeof candidate.id !== "string" ||
@@ -67,21 +81,10 @@ function parseAgentsPayload(value: unknown): Agent[] | null {
       return null;
     }
 
-    if (
-      candidate.dir !== undefined &&
-      candidate.dir !== "up" &&
-      candidate.dir !== "right" &&
-      candidate.dir !== "down" &&
-      candidate.dir !== "left"
-    ) {
-      return null;
-    }
-
     agents.push({
       id: candidate.id,
       x: candidate.x,
       y: candidate.y,
-      dir: candidate.dir as Agent["dir"],
     });
   }
 

@@ -1,71 +1,188 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
+import * as THREE from "three";
 import type { Mesh } from "three";
 import { useAppStore } from "../../store/useAppStore";
+import type { TileDir } from "../../store/grid";
 import { TILE_SIZE, gridToWorldPosition } from "./mapGeometry";
 
-const AGENT_HEIGHT = 0.6;
-const AGENT_WIDTH = 0.45;
+const AGENT_HEIGHT = 0.2;
+const AGENT_WIDTH = 0.36;
+const AGENT_LENGTH = 0.72;
 const MAX_SMOOTH_STEP_TILES = 1.25;
+
+const DIR_CLOCKWISE: TileDir[] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+const STEP_ANGLE = -Math.PI / 4;
+const RESET_ANGLE_STEP_TILES = 1;
+
+/** Absolute angle for the very first sighting of an agent. */
+function dirToInitialAngle(dir: TileDir): number {
+  const index = DIR_CLOCKWISE.indexOf(dir);
+  if (index < 0) return 0;
+  return index * STEP_ANGLE;
+}
+
+/** Shortest delta (radians) from prev → next walking the 8-dir ring. */
+function dirDeltaAngle(prev: TileDir, next: TileDir): number {
+  const prevIndex = DIR_CLOCKWISE.indexOf(prev);
+  const nextIndex = DIR_CLOCKWISE.indexOf(next);
+  if (prevIndex < 0 || nextIndex < 0) return 0;
+
+  let diff = nextIndex - prevIndex;
+  if (diff > 4) diff -= 8;
+  if (diff < -4) diff += 8;
+
+  return diff * STEP_ANGLE;
+}
+
+function normalizeAngle(angle: number): number {
+  let normalized = angle % (Math.PI * 2);
+  if (normalized <= -Math.PI) normalized += Math.PI * 2;
+  if (normalized > Math.PI) normalized -= Math.PI * 2;
+  return normalized;
+}
+
+// ─── Arrow Geometry ──────────────────────────────────────────────────────────
+
+/**
+ * Chevron / arrow shape extruded vertically.
+ *
+ * Top-down (XZ) view after rotation:
+ *
+ *           (tip)
+ *            /\
+ *           /  \
+ *          /    \
+ *         /      \
+ *        /   /\   \
+ *       /   /  \   \
+ *      /___/    \___\
+ *     BL  IL    IR   BR
+ *
+ * Tip points along -Z (forward when rotation.y = 0).
+ */
+function useArrowGeometry(): THREE.BufferGeometry {
+  return useMemo(() => {
+    const hw = AGENT_WIDTH / 2;
+    const hl = AGENT_LENGTH / 2;
+
+    // Draw in XY (Y = forward), then rotate so Y → -Z, extrude Z → +Y
+    const shape = new THREE.Shape();
+    shape.moveTo(0, hl); // tip
+    shape.lineTo(-hw, -hl); // back-left
+    shape.lineTo(-hw * 0.25, -hl * 0.3); // inner notch left
+    shape.lineTo(hw * 0.25, -hl * 0.3); // inner notch right
+    shape.lineTo(hw, -hl); // back-right
+    shape.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: AGENT_HEIGHT,
+      bevelEnabled: false,
+    });
+
+    // Centre the extrusion so it sits at y=0
+    geo.translate(0, 0, -AGENT_HEIGHT / 2);
+
+    // Rotate: shape-Y (forward) → -Z,  extrude-Z (thickness) → +Y (up)
+    geo.rotateX(Math.PI / 2);
+
+    geo.computeVertexNormals();
+    return geo;
+  }, []);
+}
+
+// ─── AgentMesh ───────────────────────────────────────────────────────────────
 
 type AgentMeshProps = {
   id: string;
   target: [number, number, number];
   tickRateHz: number;
+  angle: number;
 };
 
-function AgentMesh({ id, target, tickRateHz }: AgentMeshProps) {
+function AgentMesh({ id, target, tickRateHz, angle }: AgentMeshProps) {
   const meshRef = useRef<Mesh>(null);
   const initializedRef = useRef(false);
+  const arrowGeo = useArrowGeometry();
 
   useEffect(() => {
     if (!meshRef.current) return;
     if (initializedRef.current) return;
 
     meshRef.current.position.set(target[0], target[1], target[2]);
+    meshRef.current.rotation.y = angle;
     initializedRef.current = true;
-  }, [target]);
+  }, [target, angle]);
 
   useFrame((_, delta) => {
     if (!meshRef.current) return;
 
-    const pos = meshRef.current.position;
+    const mesh = meshRef.current;
+    const pos = mesh.position;
+
+    // ── Position interpolation ───────────────────────────────────────────
     const dx = target[0] - pos.x;
     const dy = target[1] - pos.y;
     const dz = target[2] - pos.z;
     const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
 
-    // If target jumped far (e.g. reconnect/restart), snap immediately.
     if (dist > TILE_SIZE * MAX_SMOOTH_STEP_TILES) {
       pos.set(target[0], target[1], target[2]);
-      return;
-    }
-
-    if (dist < 0.0001) {
+    } else if (dist < 0.0001) {
       pos.set(target[0], target[1], target[2]);
-      return;
+    } else {
+      const safeRate = tickRateHz > 0 ? tickRateHz : 1;
+      const smoothTime = 1 / safeRate;
+      const step = (TILE_SIZE / smoothTime) * delta;
+
+      if (step >= dist) {
+        pos.set(target[0], target[1], target[2]);
+      } else {
+        const scale = step / dist;
+        pos.set(pos.x + dx * scale, pos.y + dy * scale, pos.z + dz * scale);
+      }
     }
 
+    // ── Rotation interpolation ───────────────────────────────────────────
     const safeRate = tickRateHz > 0 ? tickRateHz : 1;
-    const smoothTime = 1 / safeRate;
-    const step = (TILE_SIZE / smoothTime) * delta;
+    const maxTurnPerSecond = (Math.PI / 2) * safeRate;
+    const maxStep = maxTurnPerSecond * delta;
 
-    if (step >= dist) {
-      pos.set(target[0], target[1], target[2]);
-      return;
+    const current = normalizeAngle(mesh.rotation.y);
+    const targetAngle = normalizeAngle(angle);
+    const diff = Math.atan2(
+      Math.sin(targetAngle - current),
+      Math.cos(targetAngle - current),
+    );
+
+    if (Math.abs(diff) <= maxStep) {
+      mesh.rotation.y = targetAngle;
+    } else {
+      mesh.rotation.y = normalizeAngle(current + Math.sign(diff) * maxStep);
     }
-
-    const scale = step / dist;
-    pos.set(pos.x + dx * scale, pos.y + dy * scale, pos.z + dz * scale);
   });
 
   return (
-    <mesh ref={meshRef} name={id}>
-      <boxGeometry args={[AGENT_WIDTH, AGENT_HEIGHT, AGENT_WIDTH]} />
+    <mesh ref={meshRef} name={id} geometry={arrowGeo} rotation={[0, angle, 0]}>
       <meshStandardMaterial color="#ef4444" />
     </mesh>
   );
 }
+
+// ─── AgentLayer ──────────────────────────────────────────────────────────────
+
+type TrackedAgent = {
+  dir: TileDir;
+  angle: number;
+  x: number;
+  y: number;
+};
+
+type WorldAgent = {
+  id: string;
+  world: [number, number, number];
+  angle: number;
+};
 
 type AgentLayerProps = {
   tickRateHz: number;
@@ -75,10 +192,17 @@ export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
   const grid = useAppStore((state) => state.grid);
   const agents = useAppStore((state) => state.agents);
 
-  const worldAgents = useMemo(() => {
-    if (!grid) return [];
+  const trackingRef = useRef<Map<string, TrackedAgent>>(new Map());
+  const [worldAgents, setWorldAgents] = useState<WorldAgent[]>([]);
 
-    return agents
+  useEffect(() => {
+    if (!grid) {
+      return;
+    }
+
+    const tracking = trackingRef.current;
+
+    const result = agents
       .filter(
         (agent) =>
           agent.x >= 0 &&
@@ -86,10 +210,48 @@ export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
           agent.y >= 0 &&
           agent.y < grid.height,
       )
-      .map((agent) => ({
-        ...agent,
-        world: gridToWorldPosition(grid, agent.x, agent.y, 1, AGENT_HEIGHT),
-      }));
+      .map((agent) => {
+        const tileDir = grid.tiles[agent.y][agent.x]?.dir;
+        const prev = tracking.get(agent.id);
+
+        let angle = prev?.angle ?? 0;
+
+        if (tileDir) {
+          const jumpedFar =
+            !!prev &&
+            (Math.abs(agent.x - prev.x) > RESET_ANGLE_STEP_TILES ||
+              Math.abs(agent.y - prev.y) > RESET_ANGLE_STEP_TILES);
+
+          if (!prev || jumpedFar) {
+            // ── First sighting / restart jump: seed from tile direction ──
+            angle = dirToInitialAngle(tileDir);
+          } else if (prev.dir !== tileDir) {
+            // ── Subsequent: accumulate delta ─────────────────────────
+            const delta = dirDeltaAngle(prev.dir, tileDir);
+            angle = normalizeAngle(prev.angle + delta);
+          }
+
+          tracking.set(agent.id, { dir: tileDir, angle, x: agent.x, y: agent.y });
+        } else if (prev) {
+          tracking.set(agent.id, { ...prev, x: agent.x, y: agent.y });
+        }
+
+        return {
+          id: agent.id,
+          world: gridToWorldPosition(grid, agent.x, agent.y, 1, AGENT_HEIGHT),
+          angle,
+        };
+      });
+
+    // Clean up stale entries
+    const currentIds = new Set(agents.map((a) => a.id));
+    for (const key of tracking.keys()) {
+      if (!currentIds.has(key)) {
+        tracking.delete(key);
+      }
+    }
+
+    setWorldAgents(result);
   }, [agents, grid]);
 
   if (!grid) return null;
@@ -102,6 +264,7 @@ export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
           id={agent.id}
           target={agent.world}
           tickRateHz={tickRateHz}
+          angle={agent.angle}
         />
       ))}
     </>
