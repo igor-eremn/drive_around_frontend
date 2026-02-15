@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CommsContext, type CommsLogEntry } from "./CommsContext";
 import type { Grid, Tile, TileType } from "../store/grid";
+import type { Agent } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 
 type Envelope = {
@@ -46,6 +47,26 @@ function parseGridPayload(value: unknown): Grid | null {
   };
 }
 
+function parseAgentsPayload(value: unknown): Agent[] | null {
+  if (!Array.isArray(value)) return null;
+
+  const agents: Agent[] = [];
+  for (const item of value) {
+    if (typeof item !== "object" || item === null) return null;
+    const candidate = item as { id?: unknown; x?: unknown; y?: unknown };
+    if (
+      typeof candidate.id !== "string" ||
+      typeof candidate.x !== "number" ||
+      typeof candidate.y !== "number"
+    ) {
+      return null;
+    }
+    agents.push({ id: candidate.id, x: candidate.x, y: candidate.y });
+  }
+
+  return agents;
+}
+
 type CommsProviderProps = {
   children: ReactNode;
 };
@@ -55,6 +76,7 @@ const MAX_LOGS = 14;
 
 export default function CommsProvider({ children }: CommsProviderProps) {
   const setGrid = useAppStore((state) => state.setGrid);
+  const setAgents = useAppStore((state) => state.setAgents);
   const [connected, setConnected] = useState(false);
   const [connectionState, setConnectionState] = useState<
     "connecting" | "connected" | "disconnected" | "reconnecting"
@@ -137,6 +159,20 @@ export default function CommsProvider({ children }: CommsProviderProps) {
           setGrid(grid);
           addLog("state", `grid saved ${grid.width}x${grid.height}`);
           console.log("[comms] stage: grid saved to zustand", grid);
+          return;
+        }
+
+        if (envelope.type === "agents.init") {
+          const agents = parseAgentsPayload(envelope.data);
+          if (!agents) {
+            addLog("read", "agents.init invalid payload");
+            console.log("[comms] stage: agents.init invalid payload");
+            return;
+          }
+
+          setAgents(agents);
+          addLog("state", `agents saved count=${agents.length}`);
+          console.log("[comms] stage: agents saved to zustand", agents);
         }
       };
 
@@ -183,7 +219,7 @@ export default function CommsProvider({ children }: CommsProviderProps) {
         wsRef.current.close();
       }
     };
-  }, [setGrid]);
+  }, [setAgents, setGrid]);
 
   const value = useMemo(
     () => ({

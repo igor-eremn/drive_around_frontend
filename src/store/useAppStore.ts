@@ -17,7 +17,7 @@ type AppState = {
 
 export const useAppStore = create<AppState>((set) => ({
   grid: null,
-  agents: [{ id: "agent-1", x: 1, y: 1 }],
+  agents: [],
   setGrid: (grid) => set({ grid }),
   setAgents: (agents) => set({ agents }),
   moveAgent: (id, x, y) =>
