@@ -105,6 +105,7 @@ export default function CommsProvider({ children }: CommsProviderProps) {
   >("connecting");
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [tickRateHz, setTickRateHz] = useState(1);
+  const [simulationPaused, setSimulationPaused] = useState(false);
   const [lastRead, setLastRead] = useState("-");
   const [lastWrite, setLastWrite] = useState("-");
   const [lastAgentCoords, setLastAgentCoords] = useState("-");
@@ -140,6 +141,21 @@ export default function CommsProvider({ children }: CommsProviderProps) {
     setLastWrite("simulation.set_tick_rate");
     addLog("write", `simulation.set_tick_rate=${bounded}`);
   };
+
+  const sendControlMessage = (type: string) => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      addLog("state", `cannot send ${type} while disconnected`);
+      return;
+    }
+    ws.send(JSON.stringify({ type, data: {} }));
+    setLastWrite(type);
+    addLog("write", type);
+  };
+
+  const pauseSimulation = () => sendControlMessage("simulation.pause");
+  const resumeSimulation = () => sendControlMessage("simulation.resume");
+  const restartSimulation = () => sendControlMessage("simulation.restart");
 
   useEffect(() => {
     stoppedRef.current = false;
@@ -211,9 +227,14 @@ export default function CommsProvider({ children }: CommsProviderProps) {
             "tickRateHz" in envelope.data &&
             typeof (envelope.data as { tickRateHz: unknown }).tickRateHz === "number"
           ) {
-            const rate = (envelope.data as { tickRateHz: number }).tickRateHz;
+            const payload = envelope.data as {
+              tickRateHz: number;
+              paused?: unknown;
+            };
+            const rate = payload.tickRateHz;
             setTickRateHz(rate > 0 ? rate : 1);
-            addLog("state", `tickRateHz=${rate}`);
+            setSimulationPaused(payload.paused === true);
+            addLog("state", `tickRateHz=${rate}, paused=${payload.paused === true}`);
             return;
           }
 
@@ -297,7 +318,11 @@ export default function CommsProvider({ children }: CommsProviderProps) {
       connectionState,
       reconnectAttempt,
       tickRateHz,
+      simulationPaused,
       setTickRate,
+      pauseSimulation,
+      resumeSimulation,
+      restartSimulation,
       lastRead,
       lastWrite,
       lastAgentCoords,
@@ -308,7 +333,11 @@ export default function CommsProvider({ children }: CommsProviderProps) {
       connectionState,
       reconnectAttempt,
       tickRateHz,
+      simulationPaused,
       setTickRate,
+      pauseSimulation,
+      resumeSimulation,
+      restartSimulation,
       lastRead,
       lastWrite,
       lastAgentCoords,

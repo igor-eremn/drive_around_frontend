@@ -6,6 +6,7 @@ import { TILE_SIZE, gridToWorldPosition } from "./mapGeometry";
 
 const AGENT_HEIGHT = 0.6;
 const AGENT_WIDTH = 0.45;
+const MAX_SMOOTH_STEP_TILES = 1.25;
 
 type AgentMeshProps = {
   id: string;
@@ -33,6 +34,12 @@ function AgentMesh({ id, target, tickRateHz }: AgentMeshProps) {
     const dy = target[1] - pos.y;
     const dz = target[2] - pos.z;
     const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+    // If target jumped far (e.g. reconnect/restart), snap immediately.
+    if (dist > TILE_SIZE * MAX_SMOOTH_STEP_TILES) {
+      pos.set(target[0], target[1], target[2]);
+      return;
+    }
 
     if (dist < 0.0001) {
       pos.set(target[0], target[1], target[2]);

@@ -5,6 +5,10 @@ type ControlsPanelProps = {
   onClose: () => void;
   tickRateHz: number;
   onSetTickRate: (nextRate: number) => void;
+  simulationPaused: boolean;
+  onPause: () => void;
+  onResume: () => void;
+  onRestart: () => void;
 };
 
 export default function ControlsPanel({
@@ -12,6 +16,10 @@ export default function ControlsPanel({
   onClose,
   tickRateHz,
   onSetTickRate,
+  simulationPaused,
+  onPause,
+  onResume,
+  onRestart,
 }: ControlsPanelProps) {
   const [localRate, setLocalRate] = useState(tickRateHz);
 
@@ -76,6 +84,36 @@ export default function ControlsPanel({
               className="rounded border border-slate-300 px-2 py-1 text-xs"
             >
               Apply
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 rounded-md bg-slate-100 p-3 text-sm text-slate-700">
+          <div className="mb-2 font-semibold">Simulation</div>
+          <div className="mb-2">
+            Status: {simulationPaused ? "Paused" : "Running"}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={onPause}
+              className="rounded border border-slate-300 px-2 py-1 text-xs"
+            >
+              Pause
+            </button>
+            <button
+              type="button"
+              onClick={onResume}
+              className="rounded border border-slate-300 px-2 py-1 text-xs"
+            >
+              Resume
+            </button>
+            <button
+              type="button"
+              onClick={onRestart}
+              className="rounded border border-slate-300 px-2 py-1 text-xs"
+            >
+              Restart
             </button>
           </div>
         </div>

@@ -97,6 +97,10 @@ export default function App() {
         onClose={() => setControlsOpen(false)}
         tickRateHz={comms.tickRateHz}
         onSetTickRate={comms.setTickRate}
+        simulationPaused={comms.simulationPaused}
+        onPause={comms.pauseSimulation}
+        onResume={comms.resumeSimulation}
+        onRestart={comms.restartSimulation}
       />
       <div className="sky-gradient pointer-events-none absolute inset-0">
         <div className="sky-cloud cloud-one" />
