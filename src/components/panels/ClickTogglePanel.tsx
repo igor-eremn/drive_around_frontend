@@ -4,6 +4,7 @@ type ClickTogglePanelProps = {
   connectionState?: string;
   connected?: boolean;
   reconnectAttempt?: number;
+  tickRateHz?: number;
   lastRead?: string;
   lastWrite?: string;
   lastAgentCoords?: string;
@@ -20,6 +21,7 @@ export default function ClickTogglePanel({
   connectionState = "disconnected",
   connected = false,
   reconnectAttempt = 0,
+  tickRateHz = 1,
   lastRead = "-",
   lastWrite = "-",
   lastAgentCoords = "-",
@@ -55,6 +57,7 @@ export default function ClickTogglePanel({
             <div>Last write: {lastWrite}</div>
             <div>Last read: {lastRead}</div>
             <div>Retry count: {reconnectAttempt}</div>
+            <div>Tick rate: {tickRateHz} Hz</div>
             <div className="mt-1 break-words">Agent coords: {lastAgentCoords}</div>
           </div>
         </div>

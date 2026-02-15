@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Canvas } from "@react-three/fiber";
-import { OrbitControls } from "@react-three/drei";
+import { OrbitControls, Stats } from "@react-three/drei";
 import MapTiles from "./components/r3f/MapTiles";
 import AgentLayer from "./components/r3f/AgentLayer";
 import ClickTogglePanel from "./components/panels/ClickTogglePanel";
@@ -57,6 +57,7 @@ export default function App() {
         connectionState={comms.connectionState}
         connected={comms.connected}
         reconnectAttempt={comms.reconnectAttempt}
+        tickRateHz={comms.tickRateHz}
         lastRead={comms.lastRead}
         lastWrite={comms.lastWrite}
         lastAgentCoords={comms.lastAgentCoords}
@@ -72,7 +73,7 @@ export default function App() {
         <ambientLight intensity={0.6} />
         <directionalLight position={[5, 10, 5]} intensity={1.2} />
         <MapTiles />
-        <AgentLayer />
+        <AgentLayer tickRateHz={comms.tickRateHz} />
         <OrbitControls
           target={[0, 0, 0]}
           enablePan={false}
@@ -82,6 +83,7 @@ export default function App() {
           minPolarAngle={0.2}
           maxPolarAngle={Math.PI / 2 - 0.5}
         />
+        <Stats />
       </Canvas>
       {!grid ? (
         <div className="pointer-events-none absolute left-1/2 top-5 -translate-x-1/2 rounded-md bg-white/70 px-3 py-1 text-xs font-semibold text-slate-700">

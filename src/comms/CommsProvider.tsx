@@ -104,6 +104,7 @@ export default function CommsProvider({ children }: CommsProviderProps) {
     "connecting" | "connected" | "disconnected" | "reconnecting"
   >("connecting");
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
+  const [tickRateHz, setTickRateHz] = useState(1);
   const [lastRead, setLastRead] = useState("-");
   const [lastWrite, setLastWrite] = useState("-");
   const [lastAgentCoords, setLastAgentCoords] = useState("-");
@@ -185,6 +186,23 @@ export default function CommsProvider({ children }: CommsProviderProps) {
           return;
         }
 
+        if (envelope.type === "simulation.init") {
+          if (
+            typeof envelope.data === "object" &&
+            envelope.data !== null &&
+            "tickRateHz" in envelope.data &&
+            typeof (envelope.data as { tickRateHz: unknown }).tickRateHz === "number"
+          ) {
+            const rate = (envelope.data as { tickRateHz: number }).tickRateHz;
+            setTickRateHz(rate > 0 ? rate : 1);
+            addLog("state", `tickRateHz=${rate}`);
+            return;
+          }
+
+          addLog("read", "simulation.init invalid payload");
+          return;
+        }
+
         if (envelope.type === "agents.init" || envelope.type === "agents.update") {
           const agents = parseAgentsPayload(envelope.data);
           if (!agents) {
@@ -260,6 +278,7 @@ export default function CommsProvider({ children }: CommsProviderProps) {
       connected,
       connectionState,
       reconnectAttempt,
+      tickRateHz,
       lastRead,
       lastWrite,
       lastAgentCoords,
@@ -269,6 +288,7 @@ export default function CommsProvider({ children }: CommsProviderProps) {
       connected,
       connectionState,
       reconnectAttempt,
+      tickRateHz,
       lastRead,
       lastWrite,
       lastAgentCoords,

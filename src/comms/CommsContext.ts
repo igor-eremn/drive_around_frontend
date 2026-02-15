@@ -10,6 +10,7 @@ export type CommsContextValue = {
   connected: boolean;
   connectionState: "connecting" | "connected" | "disconnected" | "reconnecting";
   reconnectAttempt: number;
+  tickRateHz: number;
   lastRead: string;
   lastWrite: string;
   lastAgentCoords: string;
@@ -20,6 +21,7 @@ export const CommsContext = createContext<CommsContextValue>({
   connected: false,
   connectionState: "disconnected",
   reconnectAttempt: 0,
+  tickRateHz: 1,
   lastRead: "-",
   lastWrite: "-",
   lastAgentCoords: "-",
