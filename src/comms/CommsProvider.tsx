@@ -123,6 +123,24 @@ export default function CommsProvider({ children }: CommsProviderProps) {
     setLogs((prev) => [entry, ...prev].slice(0, MAX_LOGS));
   };
 
+  const setTickRate = (nextRate: number) => {
+    const bounded = Math.min(50, Math.max(1, Math.round(nextRate)));
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      addLog("state", "cannot set tick rate while disconnected");
+      return;
+    }
+
+    ws.send(
+      JSON.stringify({
+        type: "simulation.set_tick_rate",
+        data: { tickRateHz: bounded },
+      }),
+    );
+    setLastWrite("simulation.set_tick_rate");
+    addLog("write", `simulation.set_tick_rate=${bounded}`);
+  };
+
   useEffect(() => {
     stoppedRef.current = false;
 
@@ -279,6 +297,7 @@ export default function CommsProvider({ children }: CommsProviderProps) {
       connectionState,
       reconnectAttempt,
       tickRateHz,
+      setTickRate,
       lastRead,
       lastWrite,
       lastAgentCoords,
@@ -289,6 +308,7 @@ export default function CommsProvider({ children }: CommsProviderProps) {
       connectionState,
       reconnectAttempt,
       tickRateHz,
+      setTickRate,
       lastRead,
       lastWrite,
       lastAgentCoords,

@@ -4,6 +4,7 @@ import { OrbitControls, Stats } from "@react-three/drei";
 import MapTiles from "./components/r3f/MapTiles";
 import AgentLayer from "./components/r3f/AgentLayer";
 import ClickTogglePanel from "./components/panels/ClickTogglePanel";
+import ControlsPanel from "./components/panels/ControlsPanel";
 import { useComms } from "./comms/CommsContext";
 import { useAppStore } from "./store/useAppStore";
 
@@ -13,7 +14,9 @@ const CAMERA_DISTANCE = Math.sqrt(200);
 export default function App() {
   const grid = useAppStore((state) => state.grid);
   const [panelOpen, setPanelOpen] = useState(true);
+  const [controlsOpen, setControlsOpen] = useState(true);
   const [showPanelButton, setShowPanelButton] = useState(false);
+  const [showControlsButton, setShowControlsButton] = useState(false);
   const comms = useComms();
 
   useEffect(() => {
@@ -40,6 +43,22 @@ export default function App() {
     };
   }, [panelOpen]);
 
+  useEffect(() => {
+    let timer: number | undefined;
+    if (!controlsOpen) {
+      timer = window.setTimeout(() => {
+        setShowControlsButton(true);
+      }, 320);
+    } else {
+      timer = window.setTimeout(() => {
+        setShowControlsButton(false);
+      }, 0);
+    }
+    return () => {
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [controlsOpen]);
+
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-sky-200 text-slate-900">
       {showPanelButton ? (
@@ -49,6 +68,16 @@ export default function App() {
           className="absolute left-4 top-4 z-20 rounded-md border border-slate-200 bg-white/90 px-3 py-1 text-sm font-semibold text-slate-700 shadow hover:bg-white"
         >
           Show Status
+        </button>
+      ) : null}
+      {showControlsButton ? (
+        <button
+          type="button"
+          onClick={() => setControlsOpen(true)}
+          className="absolute right-4 top-4 z-20 rounded-md border border-slate-200 bg-white/90 px-3 py-1 text-sm font-semibold text-slate-700 shadow hover:bg-white"
+          aria-label="Open controls"
+        >
+          Menu
         </button>
       ) : null}
       <ClickTogglePanel
@@ -62,6 +91,12 @@ export default function App() {
         lastWrite={comms.lastWrite}
         lastAgentCoords={comms.lastAgentCoords}
         logs={comms.logs}
+      />
+      <ControlsPanel
+        open={controlsOpen}
+        onClose={() => setControlsOpen(false)}
+        tickRateHz={comms.tickRateHz}
+        onSetTickRate={comms.setTickRate}
       />
       <div className="sky-gradient pointer-events-none absolute inset-0">
         <div className="sky-cloud cloud-one" />
