@@ -59,6 +59,7 @@ export default function App() {
         reconnectAttempt={comms.reconnectAttempt}
         lastRead={comms.lastRead}
         lastWrite={comms.lastWrite}
+        lastAgentCoords={comms.lastAgentCoords}
         logs={comms.logs}
       />
       <div className="sky-gradient pointer-events-none absolute inset-0">

@@ -53,7 +53,12 @@ function parseAgentsPayload(value: unknown): Agent[] | null {
   const agents: Agent[] = [];
   for (const item of value) {
     if (typeof item !== "object" || item === null) return null;
-    const candidate = item as { id?: unknown; x?: unknown; y?: unknown };
+    const candidate = item as {
+      id?: unknown;
+      x?: unknown;
+      y?: unknown;
+      dir?: unknown;
+    };
     if (
       typeof candidate.id !== "string" ||
       typeof candidate.x !== "number" ||
@@ -61,7 +66,23 @@ function parseAgentsPayload(value: unknown): Agent[] | null {
     ) {
       return null;
     }
-    agents.push({ id: candidate.id, x: candidate.x, y: candidate.y });
+
+    if (
+      candidate.dir !== undefined &&
+      candidate.dir !== "up" &&
+      candidate.dir !== "right" &&
+      candidate.dir !== "down" &&
+      candidate.dir !== "left"
+    ) {
+      return null;
+    }
+
+    agents.push({
+      id: candidate.id,
+      x: candidate.x,
+      y: candidate.y,
+      dir: candidate.dir as Agent["dir"],
+    });
   }
 
   return agents;
@@ -77,6 +98,7 @@ const MAX_LOGS = 14;
 export default function CommsProvider({ children }: CommsProviderProps) {
   const setGrid = useAppStore((state) => state.setGrid);
   const setAgents = useAppStore((state) => state.setAgents);
+  const applyAgentsUpdate = useAppStore((state) => state.applyAgentsUpdate);
   const [connected, setConnected] = useState(false);
   const [connectionState, setConnectionState] = useState<
     "connecting" | "connected" | "disconnected" | "reconnecting"
@@ -84,6 +106,7 @@ export default function CommsProvider({ children }: CommsProviderProps) {
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [lastRead, setLastRead] = useState("-");
   const [lastWrite, setLastWrite] = useState("-");
+  const [lastAgentCoords, setLastAgentCoords] = useState("-");
   const [logs, setLogs] = useState<CommsLogEntry[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -162,17 +185,28 @@ export default function CommsProvider({ children }: CommsProviderProps) {
           return;
         }
 
-        if (envelope.type === "agents.init") {
+        if (envelope.type === "agents.init" || envelope.type === "agents.update") {
           const agents = parseAgentsPayload(envelope.data);
           if (!agents) {
-            addLog("read", "agents.init invalid payload");
-            console.log("[comms] stage: agents.init invalid payload");
+            addLog("read", `${envelope.type} invalid payload`);
+            console.log(`[comms] stage: ${envelope.type} invalid payload`);
             return;
           }
 
-          setAgents(agents);
-          addLog("state", `agents saved count=${agents.length}`);
-          console.log("[comms] stage: agents saved to zustand", agents);
+          if (envelope.type === "agents.init") {
+            setAgents(agents);
+          } else {
+            applyAgentsUpdate(agents);
+          }
+          const coordsText =
+            agents.length === 0
+              ? "-"
+              : agents
+                  .map((agent) => `${agent.id}: (${agent.x},${agent.y})`)
+                  .join(" | ");
+          setLastAgentCoords(coordsText);
+          addLog("state", `${envelope.type} saved count=${agents.length}`);
+          console.log("[comms] stage: agents received", coordsText, agents);
         }
       };
 
@@ -219,7 +253,7 @@ export default function CommsProvider({ children }: CommsProviderProps) {
         wsRef.current.close();
       }
     };
-  }, [setAgents, setGrid]);
+  }, [applyAgentsUpdate, setAgents, setGrid]);
 
   const value = useMemo(
     () => ({
@@ -228,9 +262,18 @@ export default function CommsProvider({ children }: CommsProviderProps) {
       reconnectAttempt,
       lastRead,
       lastWrite,
+      lastAgentCoords,
       logs,
     }),
-    [connected, connectionState, reconnectAttempt, lastRead, lastWrite, logs],
+    [
+      connected,
+      connectionState,
+      reconnectAttempt,
+      lastRead,
+      lastWrite,
+      lastAgentCoords,
+      logs,
+    ],
   );
 
   return <CommsContext.Provider value={value}>{children}</CommsContext.Provider>;

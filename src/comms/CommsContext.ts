@@ -12,6 +12,7 @@ export type CommsContextValue = {
   reconnectAttempt: number;
   lastRead: string;
   lastWrite: string;
+  lastAgentCoords: string;
   logs: CommsLogEntry[];
 };
 
@@ -21,6 +22,7 @@ export const CommsContext = createContext<CommsContextValue>({
   reconnectAttempt: 0,
   lastRead: "-",
   lastWrite: "-",
+  lastAgentCoords: "-",
   logs: [],
 });
 

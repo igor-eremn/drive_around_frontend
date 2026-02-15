@@ -6,6 +6,7 @@ type ClickTogglePanelProps = {
   reconnectAttempt?: number;
   lastRead?: string;
   lastWrite?: string;
+  lastAgentCoords?: string;
   logs?: Array<{
     ts: string;
     direction: "read" | "write" | "state";
@@ -21,6 +22,7 @@ export default function ClickTogglePanel({
   reconnectAttempt = 0,
   lastRead = "-",
   lastWrite = "-",
+  lastAgentCoords = "-",
   logs = [],
 }: ClickTogglePanelProps) {
   return (
@@ -53,6 +55,7 @@ export default function ClickTogglePanel({
             <div>Last write: {lastWrite}</div>
             <div>Last read: {lastRead}</div>
             <div>Retry count: {reconnectAttempt}</div>
+            <div className="mt-1 break-words">Agent coords: {lastAgentCoords}</div>
           </div>
         </div>
         <div className="mt-4 min-h-0 flex-1">
