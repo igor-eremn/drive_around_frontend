@@ -9,7 +9,7 @@ type Position = [number, number, number];
 
 const ROAD_COLOR = "#6b6867";    // dark asphalt
 const HOUSE_COLOR = "#ea580c";   // orange-red
-const EMPTY_COLOR = "#64591f";   // light gray
+const EMPTY_COLOR = "#1c4925";   // light gray
 const ARROW_COLOR = "#ffffff";   // amber yellow
 
 // Matches the angle convention used in AgentLayer (N points -Z)

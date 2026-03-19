@@ -8,7 +8,7 @@ import ControlsPanel from "./components/panels/ControlsPanel";
 import { useComms } from "./comms/CommsContext";
 import { useAppStore } from "./store/useAppStore";
 
-const CAMERA_DISTANCE = Math.sqrt(200);
+const CAMERA_DISTANCE = Math.sqrt(400);
 
 
 export default function App() {
