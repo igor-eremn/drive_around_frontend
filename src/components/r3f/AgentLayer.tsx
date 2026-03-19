@@ -6,10 +6,14 @@ import { useAppStore } from "../../store/useAppStore";
 import type { TileDir } from "../../store/grid";
 import { TILE_SIZE, gridToWorldPosition } from "./mapGeometry";
 
-const AGENT_HEIGHT = 0.2;
-const AGENT_WIDTH = 0.36;
-const AGENT_LENGTH = 0.72;
+const AGENT_HEIGHT = 0.18;
+const AGENT_WIDTH = 0.38;
+const AGENT_LENGTH = 0.68;
 const MAX_SMOOTH_STEP_TILES = 1.25;
+
+// How fast agents rotate toward their target angle (exponential smooth).
+// Higher = snappier, lower = more sluggish.
+const ROTATION_SMOOTH = 10;
 
 const DIR_CLOCKWISE: TileDir[] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const STEP_ANGLE = -Math.PI / 4;
@@ -42,37 +46,33 @@ function normalizeAngle(angle: number): number {
   return normalized;
 }
 
-// ─── Arrow Geometry ──────────────────────────────────────────────────────────
+// ─── Car Geometry ─────────────────────────────────────────────────────────────
 
 /**
- * Chevron / arrow shape extruded vertically.
+ * Top-down car silhouette extruded vertically.
  *
- * Top-down (XZ) view after rotation:
+ * Shape is drawn in XY with Y+ = forward (hood).
+ * After rotateX(+π/2) the tip ends up at +Z (toward camera).
+ * After rotateY(π) the tip flips to -Z so that rotation.y=0 → facing North (-Z).
  *
- *           (tip)
- *            /\
- *           /  \
- *          /    \
- *         /      \
- *        /   /\   \
- *       /   /  \   \
- *      /___/    \___\
- *     BL  IL    IR   BR
- *
- * Tip points along -Z (forward when rotation.y = 0).
+ * Angle convention (same as before):
+ *   N=0, NE=-π/4, E=-π/2, SE=-3π/4, S=±π, SW=+3π/4, W=+π/2, NW=+π/4
  */
-function useArrowGeometry(): THREE.BufferGeometry {
+function useCarGeometry(): THREE.BufferGeometry {
   return useMemo(() => {
     const hw = AGENT_WIDTH / 2;
     const hl = AGENT_LENGTH / 2;
 
-    // Draw in XY (Y = forward), then rotate so Y → -Z, extrude Z → +Y
     const shape = new THREE.Shape();
-    shape.moveTo(0, hl); // tip
-    shape.lineTo(-hw, -hl); // back-left
-    shape.lineTo(-hw * 0.25, -hl * 0.3); // inner notch left
-    shape.lineTo(hw * 0.25, -hl * 0.3); // inner notch right
-    shape.lineTo(hw, -hl); // back-right
+    shape.moveTo(0, hl);                    // front hood tip
+    shape.lineTo(-hw * 0.55, hl * 0.65);   // windshield left
+    shape.lineTo(-hw, hl * 0.2);           // widest front-left
+    shape.lineTo(-hw, -hl * 0.42);         // body left
+    shape.lineTo(-hw * 0.75, -hl);         // rear left corner
+    shape.lineTo(hw * 0.75, -hl);          // rear right corner
+    shape.lineTo(hw, -hl * 0.42);          // body right
+    shape.lineTo(hw, hl * 0.2);            // widest front-right
+    shape.lineTo(hw * 0.55, hl * 0.65);    // windshield right
     shape.closePath();
 
     const geo = new THREE.ExtrudeGeometry(shape, {
@@ -83,8 +83,11 @@ function useArrowGeometry(): THREE.BufferGeometry {
     // Centre the extrusion so it sits at y=0
     geo.translate(0, 0, -AGENT_HEIGHT / 2);
 
-    // Rotate: shape-Y (forward) → -Z,  extrude-Z (thickness) → +Y (up)
+    // rotateX(+π/2): shape Y → +Z (tip ends up at +Z, toward camera)
     geo.rotateX(Math.PI / 2);
+
+    // rotateY(π): flip so tip is at -Z → rotation.y=0 now means "facing North"
+    geo.rotateY(Math.PI);
 
     geo.computeVertexNormals();
     return geo;
@@ -103,7 +106,7 @@ type AgentMeshProps = {
 function AgentMesh({ id, target, tickRateHz, angle }: AgentMeshProps) {
   const meshRef = useRef<Mesh>(null);
   const initializedRef = useRef(false);
-  const arrowGeo = useArrowGeometry();
+  const carGeo = useCarGeometry();
 
   useEffect(() => {
     if (!meshRef.current) return;
@@ -143,27 +146,22 @@ function AgentMesh({ id, target, tickRateHz, angle }: AgentMeshProps) {
       }
     }
 
-    // ── Rotation interpolation ───────────────────────────────────────────
-    const safeRate = tickRateHz > 0 ? tickRateHz : 1;
-    const maxTurnPerSecond = (Math.PI / 2) * safeRate;
-    const maxStep = maxTurnPerSecond * delta;
-
+    // ── Rotation interpolation (exponential smooth) ───────────────────────
     const current = normalizeAngle(mesh.rotation.y);
     const targetAngle = normalizeAngle(angle);
+
+    // Shortest angular difference
     const diff = Math.atan2(
       Math.sin(targetAngle - current),
       Math.cos(targetAngle - current),
     );
 
-    if (Math.abs(diff) <= maxStep) {
-      mesh.rotation.y = targetAngle;
-    } else {
-      mesh.rotation.y = normalizeAngle(current + Math.sign(diff) * maxStep);
-    }
+    const smoothFactor = 1 - Math.exp(-ROTATION_SMOOTH * delta);
+    mesh.rotation.y = normalizeAngle(current + diff * smoothFactor);
   });
 
   return (
-    <mesh ref={meshRef} name={id} geometry={arrowGeo} rotation={[0, angle, 0]}>
+    <mesh ref={meshRef} name={id} geometry={carGeo} rotation={[0, angle, 0]}>
       <meshStandardMaterial color="#ef4444" />
     </mesh>
   );
