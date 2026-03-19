@@ -1,26 +1,50 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
-import { Text } from "@react-three/drei";
 import { Object3D, type InstancedMesh } from "three";
+import * as THREE from "three";
 import { useAppStore } from "../../store/useAppStore";
 import type { TileDir } from "../../store/grid";
 import { TILE_HEIGHT, TILE_SIZE, gridToWorldPosition } from "./mapGeometry";
 
 type Position = [number, number, number];
-type RoadMarker = {
-  pos: Position;
-  label: string;
+
+const ROAD_COLOR = "#6b6867";    // dark asphalt
+const HOUSE_COLOR = "#ea580c";   // orange-red
+const EMPTY_COLOR = "#64591f";   // light gray
+const ARROW_COLOR = "#ffffff";   // amber yellow
+
+// Matches the angle convention used in AgentLayer (N points -Z)
+const DIR_ANGLE: Record<TileDir, number> = {
+  N:  0,
+  NE: -Math.PI / 4,
+  E:  -Math.PI / 2,
+  SE: (-3 * Math.PI) / 4,
+  S:  Math.PI,
+  SW: (3 * Math.PI) / 4,
+  W:  Math.PI / 2,
+  NW: Math.PI / 4,
 };
 
-const DIR_LABEL: Record<TileDir, string> = {
-  N: "N",
-  NE: "NE",
-  E: "E",
-  SE: "SE",
-  S: "S",
-  SW: "SW",
-  W: "W",
-  NW: "NW",
-};
+/** Flat chevron arrow lying in the XZ plane, tip pointing -Z (forward at angle=0). */
+function useFlatArrowGeometry(): THREE.BufferGeometry {
+  return useMemo(() => {
+    const w = TILE_SIZE * 0.28;
+    const l = TILE_SIZE * 0.52;
+
+    const shape = new THREE.Shape();
+    shape.moveTo(0, l / 2);              // tip
+    shape.lineTo(-w, -l / 2);            // back-left
+    shape.lineTo(-w * 0.3, -l * 0.08);  // inner notch left
+    shape.lineTo(w * 0.3, -l * 0.08);   // inner notch right
+    shape.lineTo(w, -l / 2);             // back-right
+    shape.closePath();
+
+    const geo = new THREE.ShapeGeometry(shape);
+    // Shape is in XY plane; rotate so tip (Y+) → -Z and shape lies flat in XZ
+    geo.rotateX(-Math.PI / 2);
+    geo.computeVertexNormals();
+    return geo;
+  }, []);
+}
 
 function TileInstances({
   positions,
@@ -33,7 +57,6 @@ function TileInstances({
 
   useLayoutEffect(() => {
     if (!meshRef.current) return;
-
     const temp = new Object3D();
     for (let i = 0; i < positions.length; i += 1) {
       const [x, y, z] = positions[i];
@@ -41,7 +64,6 @@ function TileInstances({
       temp.updateMatrix();
       meshRef.current.setMatrixAt(i, temp.matrix);
     }
-
     meshRef.current.instanceMatrix.needsUpdate = true;
   }, [positions]);
 
@@ -55,42 +77,71 @@ function TileInstances({
   );
 }
 
+function ArrowInstances({
+  positions,
+  angle,
+  geometry,
+}: {
+  positions: Position[];
+  angle: number;
+  geometry: THREE.BufferGeometry;
+}) {
+  const meshRef = useRef<InstancedMesh>(null);
+
+  useLayoutEffect(() => {
+    if (!meshRef.current) return;
+    const temp = new Object3D();
+    for (let i = 0; i < positions.length; i += 1) {
+      const [x, y, z] = positions[i];
+      // Place arrow just above the tile top surface
+      temp.position.set(x, y + TILE_HEIGHT * 0.5 + 0.02, z);
+      temp.rotation.set(0, angle, 0);
+      temp.updateMatrix();
+      meshRef.current.setMatrixAt(i, temp.matrix);
+    }
+    meshRef.current.instanceMatrix.needsUpdate = true;
+  }, [positions, angle]);
+
+  if (positions.length === 0) return null;
+
+  return (
+    <instancedMesh ref={meshRef} args={[geometry, undefined, positions.length]}>
+      <meshBasicMaterial color={ARROW_COLOR} side={THREE.DoubleSide} />
+    </instancedMesh>
+  );
+}
+
 export default function MapTiles() {
   const grid = useAppStore((state) => state.grid);
+  const arrowGeo = useFlatArrowGeometry();
 
   const grouped = useMemo(() => {
     if (!grid) {
       return {
         roadByDir: {} as Record<string, Position[]>,
-        roadMarkers: [] as RoadMarker[],
+        roadUnknown: [] as Position[],
         house: [] as Position[],
         empty: [] as Position[],
       };
     }
 
     const roadByDir: Record<string, Position[]> = {};
-    const roadMarkers: RoadMarker[] = [];
+    const roadUnknown: Position[] = [];
     const house: Position[] = [];
     const empty: Position[] = [];
 
     for (let y = 0; y < grid.height; y += 1) {
       for (let x = 0; x < grid.width; x += 1) {
         const pos: Position = gridToWorldPosition(grid, x, y, 0, TILE_HEIGHT);
-
         const tile = grid.tiles[y][x];
 
         switch (tile.type) {
           case "road":
-            {
-              const key: TileDir | "road_unknown" = tile.dir ?? "road_unknown";
-              if (!roadByDir[key]) roadByDir[key] = [];
-              roadByDir[key].push(pos);
-              if (tile.dir) {
-                roadMarkers.push({
-                  pos: [pos[0], pos[1] + TILE_HEIGHT * 0.55, pos[2]],
-                  label: DIR_LABEL[tile.dir],
-                });
-              }
+            if (tile.dir) {
+              if (!roadByDir[tile.dir]) roadByDir[tile.dir] = [];
+              roadByDir[tile.dir].push(pos);
+            } else {
+              roadUnknown.push(pos);
             }
             break;
           case "house":
@@ -103,35 +154,25 @@ export default function MapTiles() {
       }
     }
 
-    return { roadByDir, roadMarkers, house, empty };
+    // Collect all road positions for the base tile layer
+    const allRoad = [...roadUnknown, ...Object.values(roadByDir).flat()];
+    return { roadByDir, allRoad: allRoad, house, empty };
   }, [grid]);
 
   if (!grid) return null;
 
   return (
     <>
-      <TileInstances positions={grouped.empty} color="#cbd5e1" />
-      <TileInstances positions={grouped.roadByDir.E ?? []} color="#22c55e" />
-      <TileInstances positions={grouped.roadByDir.W ?? []} color="#84cc16" />
-      <TileInstances positions={grouped.roadByDir.N ?? []} color="#38bdf8" />
-      <TileInstances positions={grouped.roadByDir.S ?? []} color="#60a5fa" />
-      <TileInstances positions={grouped.roadByDir.NE ?? []} color="#f59e0b" />
-      <TileInstances positions={grouped.roadByDir.NW ?? []} color="#f97316" />
-      <TileInstances positions={grouped.roadByDir.SE ?? []} color="#fb7185" />
-      <TileInstances positions={grouped.roadByDir.SW ?? []} color="#a78bfa" />
-      <TileInstances positions={grouped.roadByDir.road_unknown ?? []} color="#374151" />
-      <TileInstances positions={grouped.house} color="#f97316" />
-      {grouped.roadMarkers.map((marker, index) => (
-        <Text
-          key={`${marker.pos[0]}-${marker.pos[2]}-${index}`}
-          position={marker.pos}
-          fontSize={0.28}
-          color="#0f172a"
-          anchorX="center"
-          anchorY="middle"
-        >
-          {marker.label}
-        </Text>
+      <TileInstances positions={grouped.empty} color={EMPTY_COLOR} />
+      <TileInstances positions={grouped.house} color={HOUSE_COLOR} />
+      <TileInstances positions={grouped.allRoad} color={ROAD_COLOR} />
+      {(Object.entries(DIR_ANGLE) as [TileDir, number][]).map(([dir, angle]) => (
+        <ArrowInstances
+          key={dir}
+          positions={grouped.roadByDir[dir] ?? ([] as Position[])}
+          angle={angle}
+          geometry={arrowGeo}
+        />
       ))}
     </>
   );
