@@ -45,11 +45,25 @@ const DIR_ANGLE: Record<TileDir, number> = {
 };
 
 const CARDINALS: TileDir[] = ["N", "S", "E", "W"];
-const OPPOSITE: Partial<Record<TileDir, TileDir>> = {
-  N: "S",
-  S: "N",
-  E: "W",
-  W: "E",
+
+// Direction components: a diagonal corner tile like NE carries both an N and
+// an E flow component. Used to decide where the center divider belongs, so
+// turning tiles get their dashes too.
+const EW_COMPONENT: Partial<Record<TileDir, "E" | "W">> = {
+  E: "E",
+  W: "W",
+  NE: "E",
+  SE: "E",
+  NW: "W",
+  SW: "W",
+};
+const NS_COMPONENT: Partial<Record<TileDir, "N" | "S">> = {
+  N: "N",
+  S: "S",
+  NE: "N",
+  NW: "N",
+  SE: "S",
+  SW: "S",
 };
 
 // ─── Geometries (module-level, shared) ───────────────────────────────────────
@@ -63,6 +77,7 @@ function flatPlane(width: number, depth: number): THREE.BufferGeometry {
 
 const edgeLineGeo = flatPlane(TILE_SIZE * 0.98, LINE_WIDTH);
 const dashGeo = flatPlane(DASH_LENGTH, LINE_WIDTH);
+const stopLineGeo = flatPlane(TILE_SIZE * 0.82, 0.12);
 
 /** Road-style arrow (stem + triangular head), tip pointing -Z at rotY = 0. */
 function buildArrowGeometry(): THREE.BufferGeometry {
@@ -164,9 +179,15 @@ function FlatMarkInstances({
 
 // ─── Grid analysis ───────────────────────────────────────────────────────────
 
-function isRoad(grid: Grid, x: number, y: number): boolean {
+function isDrivable(grid: Grid, x: number, y: number): boolean {
   if (x < 0 || y < 0 || x >= grid.width || y >= grid.height) return false;
-  return grid.tiles[y][x].type === "road";
+  const type = grid.tiles[y][x].type;
+  return type === "road" || type === "intersection";
+}
+
+function isIntersection(grid: Grid, x: number, y: number): boolean {
+  if (x < 0 || y < 0 || x >= grid.width || y >= grid.height) return false;
+  return grid.tiles[y][x].type === "intersection";
 }
 
 function dirAt(grid: Grid, x: number, y: number): TileDir | undefined {
@@ -181,7 +202,16 @@ type TileGroups = {
   houses: Position[];
   edgeLines: FlatMark[];
   dividerDashes: FlatMark[];
+  stopLines: FlatMark[];
   arrows: FlatMark[];
+};
+
+// Direction of the cell a cardinal lane exits into.
+const FORWARD: Record<string, [number, number]> = {
+  N: [0, -1],
+  S: [0, 1],
+  E: [1, 0],
+  W: [-1, 0],
 };
 
 function groupTiles(grid: Grid): TileGroups {
@@ -192,10 +222,12 @@ function groupTiles(grid: Grid): TileGroups {
     houses: [],
     edgeLines: [],
     dividerDashes: [],
+    stopLines: [],
     arrows: [],
   };
 
   const half = TILE_SIZE / 2;
+  const stopInset = TILE_SIZE / 2 - 0.1;
 
   for (let y = 0; y < grid.height; y += 1) {
     for (let x = 0; x < grid.width; x += 1) {
@@ -203,8 +235,8 @@ function groupTiles(grid: Grid): TileGroups {
       const [cx, , cz] = gridToWorldPosition(grid, x, y, 0, TILE_HEIGHT);
       const base: Position = [cx, TILE_HEIGHT / 2, cz];
 
-      if (tile.type !== "road") {
-        // Grass under everything that isn't road, in a subtle checker.
+      if (tile.type !== "road" && tile.type !== "intersection") {
+        // Grass under everything that isn't drivable, in a subtle checker.
         ((x + y) % 2 === 0 ? groups.grassA : groups.grassB).push(base);
         if (tile.type === "house") {
           groups.houses.push([cx, 0, cz]);
@@ -214,47 +246,73 @@ function groupTiles(grid: Grid): TileGroups {
 
       groups.road.push(base);
 
-      // ── White edge lines along borders with non-road tiles ──
-      if (!isRoad(grid, x, y - 1)) {
+      // ── White edge lines along borders with non-drivable tiles ──
+      if (!isDrivable(grid, x, y - 1)) {
         groups.edgeLines.push({ pos: [cx, LINE_Y, cz - LINE_EDGE_INSET], rotY: 0 });
       }
-      if (!isRoad(grid, x, y + 1)) {
+      if (!isDrivable(grid, x, y + 1)) {
         groups.edgeLines.push({ pos: [cx, LINE_Y, cz + LINE_EDGE_INSET], rotY: 0 });
       }
-      if (!isRoad(grid, x - 1, y)) {
+      if (!isDrivable(grid, x - 1, y)) {
         groups.edgeLines.push({
           pos: [cx - LINE_EDGE_INSET, LINE_Y, cz],
           rotY: Math.PI / 2,
         });
       }
-      if (!isRoad(grid, x + 1, y)) {
+      if (!isDrivable(grid, x + 1, y)) {
         groups.edgeLines.push({
           pos: [cx + LINE_EDGE_INSET, LINE_Y, cz],
           rotY: Math.PI / 2,
         });
       }
 
+      // Intersection boxes get no lane markings.
+      if (tile.type === "intersection") continue;
+
       const dir = tile.dir;
       if (!dir) continue;
 
-      // ── Yellow dashed divider between opposite-direction lanes ──
-      // Checked only toward south / east neighbours so each shared edge is
-      // emitted exactly once.
-      if ((dir === "E" || dir === "W") && dirAt(grid, x, y + 1) === OPPOSITE[dir]) {
-        groups.dividerDashes.push(
-          { pos: [cx - DASH_OFFSET, LINE_Y, cz + half], rotY: 0 },
-          { pos: [cx + DASH_OFFSET, LINE_Y, cz + half], rotY: 0 },
-        );
+      // ── Yellow dashed divider between opposite-direction flows ──
+      // Compared via direction *components* so turning (diagonal) tiles get
+      // their dashes too. Only south/east neighbours are checked so each
+      // shared edge is emitted exactly once.
+      const south = dirAt(grid, x, y + 1);
+      if (south) {
+        const a = EW_COMPONENT[dir];
+        const b = EW_COMPONENT[south];
+        if (a && b && a !== b) {
+          groups.dividerDashes.push(
+            { pos: [cx - DASH_OFFSET, LINE_Y, cz + half], rotY: 0 },
+            { pos: [cx + DASH_OFFSET, LINE_Y, cz + half], rotY: 0 },
+          );
+        }
       }
-      if ((dir === "N" || dir === "S") && dirAt(grid, x + 1, y) === OPPOSITE[dir]) {
-        groups.dividerDashes.push(
-          { pos: [cx + half, LINE_Y, cz - DASH_OFFSET], rotY: Math.PI / 2 },
-          { pos: [cx + half, LINE_Y, cz + DASH_OFFSET], rotY: Math.PI / 2 },
-        );
+      const east = dirAt(grid, x + 1, y);
+      if (east) {
+        const a = NS_COMPONENT[dir];
+        const b = NS_COMPONENT[east];
+        if (a && b && a !== b) {
+          groups.dividerDashes.push(
+            { pos: [cx + half, LINE_Y, cz - DASH_OFFSET], rotY: Math.PI / 2 },
+            { pos: [cx + half, LINE_Y, cz + DASH_OFFSET], rotY: Math.PI / 2 },
+          );
+        }
+      }
+
+      if (!CARDINALS.includes(dir)) continue;
+
+      // ── Stop line where the lane runs into an intersection box ──
+      const [fx, fy] = FORWARD[dir];
+      if (isIntersection(grid, x + fx, y + fy)) {
+        groups.stopLines.push({
+          pos: [cx + fx * stopInset, LINE_Y + 0.002, cz + fy * stopInset],
+          rotY: dir === "E" || dir === "W" ? Math.PI / 2 : 0,
+        });
+        continue; // no arrow on the stop-line tile
       }
 
       // ── Occasional direction arrows on straight lanes ──
-      if (CARDINALS.includes(dir) && (x + y) % ARROW_EVERY === 0) {
+      if ((x + y) % ARROW_EVERY === 0) {
         groups.arrows.push({ pos: [cx, ARROW_Y, cz], rotY: DIR_ANGLE[dir] });
       }
     }
@@ -300,6 +358,11 @@ export default function MapTiles() {
         marks={groups.dividerDashes}
         geometry={dashGeo}
         color={DIVIDER_COLOR}
+      />
+      <FlatMarkInstances
+        marks={groups.stopLines}
+        geometry={stopLineGeo}
+        color={EDGE_LINE_COLOR}
       />
       <FlatMarkInstances
         marks={groups.arrows}

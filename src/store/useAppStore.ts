@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Grid } from "./grid";
+import type { Grid, LightState } from "./grid";
 
 export type Agent = {
   id: string;
@@ -11,10 +11,12 @@ export type Agent = {
 type AppState = {
   grid: Grid | null;
   agents: Agent[];
+  lights: LightState[];
   setGrid: (grid: Grid) => void;
   setAgents: (agents: Agent[]) => void;
   applyAgentsUpdate: (agents: Agent[]) => void;
   moveAgent: (id: string, x: number, y: number) => void;
+  setLights: (lights: LightState[]) => void;
 };
 
 function headingFromDelta(
@@ -29,7 +31,9 @@ function headingFromDelta(
 export const useAppStore = create<AppState>((set) => ({
   grid: null,
   agents: [],
+  lights: [],
   setGrid: (grid) => set({ grid }),
+  setLights: (lights) => set({ lights }),
   setAgents: (agents) => set({ agents }),
   applyAgentsUpdate: (incoming) =>
     set((state) => {

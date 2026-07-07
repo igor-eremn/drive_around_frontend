@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CommsContext, type CommsLogEntry } from "./CommsContext";
-import type { Grid, Tile, TileDir, TileType } from "../store/grid";
+import type { Grid, LightState, Tile, TileDir, TileType } from "../store/grid";
 import type { Agent } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 
@@ -10,7 +10,12 @@ type Envelope = {
 };
 
 function isTileType(value: unknown): value is TileType {
-  return value === "road" || value === "house" || value === "empty";
+  return (
+    value === "road" ||
+    value === "house" ||
+    value === "empty" ||
+    value === "intersection"
+  );
 }
 
 function isTileDir(value: unknown): value is TileDir {
@@ -91,6 +96,49 @@ function parseAgentsPayload(value: unknown): Agent[] | null {
   return agents;
 }
 
+function parseLightsPayload(value: unknown): LightState[] | null {
+  if (!Array.isArray(value)) return null;
+
+  const lights: LightState[] = [];
+  for (const item of value) {
+    if (typeof item !== "object" || item === null) return null;
+    const candidate = item as {
+      id?: unknown;
+      x?: unknown;
+      y?: unknown;
+      green?: unknown;
+      arms?: unknown;
+    };
+    if (
+      typeof candidate.id !== "number" ||
+      typeof candidate.x !== "number" ||
+      typeof candidate.y !== "number"
+    ) {
+      return null;
+    }
+    if (
+      candidate.green !== "EW" &&
+      candidate.green !== "NS" &&
+      candidate.green !== "none"
+    ) {
+      return null;
+    }
+    const arms = Array.isArray(candidate.arms)
+      ? candidate.arms.filter(isTileDir)
+      : [];
+
+    lights.push({
+      id: candidate.id,
+      x: candidate.x,
+      y: candidate.y,
+      green: candidate.green,
+      arms,
+    });
+  }
+
+  return lights;
+}
+
 type CommsProviderProps = {
   children: ReactNode;
 };
@@ -102,6 +150,7 @@ export default function CommsProvider({ children }: CommsProviderProps) {
   const setGrid = useAppStore((state) => state.setGrid);
   const setAgents = useAppStore((state) => state.setAgents);
   const applyAgentsUpdate = useAppStore((state) => state.applyAgentsUpdate);
+  const setLights = useAppStore((state) => state.setLights);
   const [connected, setConnected] = useState(false);
   const [connectionState, setConnectionState] = useState<
     "connecting" | "connected" | "disconnected" | "reconnecting"
@@ -245,6 +294,16 @@ export default function CommsProvider({ children }: CommsProviderProps) {
           return;
         }
 
+        if (envelope.type === "lights.init" || envelope.type === "lights.update") {
+          const lights = parseLightsPayload(envelope.data);
+          if (!lights) {
+            addLog("read", `${envelope.type} invalid payload`);
+            return;
+          }
+          setLights(lights);
+          return;
+        }
+
         if (envelope.type === "agents.init" || envelope.type === "agents.update") {
           const agents = parseAgentsPayload(envelope.data);
           if (!agents) {
@@ -313,7 +372,7 @@ export default function CommsProvider({ children }: CommsProviderProps) {
         wsRef.current.close();
       }
     };
-  }, [applyAgentsUpdate, setAgents, setGrid]);
+  }, [applyAgentsUpdate, setAgents, setGrid, setLights]);
 
   const value = useMemo(
     () => ({

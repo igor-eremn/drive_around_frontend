@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { Canvas } from "@react-three/fiber";
-import { OrbitControls, Stats } from "@react-three/drei";
+import { Stats } from "@react-three/drei";
 import MapTiles from "./components/r3f/MapTiles";
 import AgentLayer from "./components/r3f/AgentLayer";
+import TrafficLightLayer from "./components/r3f/TrafficLightLayer";
+import CameraRig from "./components/r3f/CameraRig";
 import ClickTogglePanel from "./components/panels/ClickTogglePanel";
 import ControlsPanel from "./components/panels/ControlsPanel";
 import { useComms } from "./comms/CommsContext";
 import { useAppStore } from "./store/useAppStore";
-
-const CAMERA_DISTANCE = Math.sqrt(400);
 
 
 export default function App() {
@@ -108,22 +108,21 @@ export default function App() {
         <div className="sky-cloud cloud-three" />
         <div className="sky-cloud cloud-four" />
       </div>
-      <Canvas className="h-full w-full" camera={{ position: [6, 8, 10] }}>
+      <Canvas
+        className="h-full w-full"
+        camera={{ position: [0, 34, 30], far: 500 }}
+      >
         <ambientLight intensity={0.6} />
         <directionalLight position={[5, 10, 5]} intensity={1.2} />
         <MapTiles />
         <AgentLayer tickRateHz={comms.tickRateHz} />
-        <OrbitControls
-          target={[0, 0, 0]}
-          enablePan={false}
-          enableZoom={false}
-          minDistance={CAMERA_DISTANCE}
-          maxDistance={CAMERA_DISTANCE}
-          minPolarAngle={0.2}
-          maxPolarAngle={Math.PI / 2 - 0.5}
-        />
+        <TrafficLightLayer />
+        <CameraRig />
         <Stats />
       </Canvas>
+      <div className="pointer-events-none absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-md bg-white/70 px-3 py-1 text-[11px] font-medium text-slate-600">
+        Drag: pan · Scroll/pinch: zoom · WASD/arrows: move · Q/E: rotate · R/F: zoom
+      </div>
       {!grid ? (
         <div className="pointer-events-none absolute left-1/2 top-5 -translate-x-1/2 rounded-md bg-white/70 px-3 py-1 text-xs font-semibold text-slate-700">
           Waiting for map from backend...
