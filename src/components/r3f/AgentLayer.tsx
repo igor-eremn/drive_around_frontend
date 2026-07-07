@@ -1,186 +1,331 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import type { Mesh } from "three";
+import type { Group } from "three";
 import { useAppStore } from "../../store/useAppStore";
 import type { TileDir } from "../../store/grid";
 import { TILE_SIZE, gridToWorldPosition } from "./mapGeometry";
 
-const AGENT_HEIGHT = 0.18;
-const AGENT_WIDTH = 0.38;
-const AGENT_LENGTH = 0.68;
+// ─── Tuning ──────────────────────────────────────────────────────────────────
+
+// A single backend step moves 1 tile; anything farther is a teleport (restart).
 const MAX_SMOOTH_STEP_TILES = 1.25;
 
-// How fast agents rotate toward their target angle (exponential smooth).
-// Higher = snappier, lower = more sluggish.
-const ROTATION_SMOOTH = 10;
+// How wide the rounded corner is. Must stay <= TILE_SIZE / 2 so the blend
+// zones of two consecutive waypoints never overlap.
+const CORNER_RADIUS = TILE_SIZE * 0.45;
 
+// Speed adapts to how much path is queued: slows when starved, hurries when
+// the queue backs up, so motion stays continuous across tick jitter.
+const MIN_SPEED_FACTOR = 0.5;
+const MAX_SPEED_FACTOR = 2.5;
+
+// Hard cap on queued waypoints before giving up and teleporting to the end.
+const MAX_QUEUED_POINTS = 10;
+
+// ─── Heading helpers ─────────────────────────────────────────────────────────
+
+// Angle convention: rotation.y = 0 faces North (-Z).
+//   N=0, NE=-π/4, E=-π/2, SE=-3π/4, S=±π, SW=+3π/4, W=+π/2, NW=+π/4
 const DIR_CLOCKWISE: TileDir[] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const STEP_ANGLE = -Math.PI / 4;
-const RESET_ANGLE_STEP_TILES = 1;
 
-/** Absolute angle for the very first sighting of an agent. */
+/** Absolute heading for a freshly spawned / teleported agent. */
 function dirToInitialAngle(dir: TileDir): number {
   const index = DIR_CLOCKWISE.indexOf(dir);
   if (index < 0) return 0;
   return index * STEP_ANGLE;
 }
 
-/** Shortest delta (radians) from prev → next walking the 8-dir ring. */
-function dirDeltaAngle(prev: TileDir, next: TileDir): number {
-  const prevIndex = DIR_CLOCKWISE.indexOf(prev);
-  const nextIndex = DIR_CLOCKWISE.indexOf(next);
-  if (prevIndex < 0 || nextIndex < 0) return 0;
-
-  let diff = nextIndex - prevIndex;
-  if (diff > 4) diff -= 8;
-  if (diff < -4) diff += 8;
-
-  return diff * STEP_ANGLE;
+/** Heading (rotation.y) that makes -Z-forward geometry face along `tangent`. */
+function headingFromTangent(tangent: THREE.Vector3): number {
+  return Math.atan2(-tangent.x, -tangent.z);
 }
 
-function normalizeAngle(angle: number): number {
-  let normalized = angle % (Math.PI * 2);
-  if (normalized <= -Math.PI) normalized += Math.PI * 2;
-  if (normalized > Math.PI) normalized -= Math.PI * 2;
-  return normalized;
+// ─── Path sampling ───────────────────────────────────────────────────────────
+//
+// The car travels along the polyline of queued tile centres. Around each
+// interior waypoint the two straight segments are blended with a quadratic
+// bézier (control point = the waypoint), which turns an L-shaped corner into
+// a smooth arc. Heading is the tangent of that curve, so the car rotates
+// continuously through the whole turn instead of snapping in 45° steps.
+
+const _segDir = new THREE.Vector3();
+const _otherDir = new THREE.Vector3();
+const _bezA = new THREE.Vector3();
+const _bezB = new THREE.Vector3();
+const _bezTmp = new THREE.Vector3();
+const _pos = new THREE.Vector3();
+const _tan = new THREE.Vector3();
+
+function quadBezier(
+  a: THREE.Vector3,
+  ctrl: THREE.Vector3,
+  b: THREE.Vector3,
+  t: number,
+  outPos: THREE.Vector3,
+  outTan: THREE.Vector3,
+) {
+  const it = 1 - t;
+  outPos
+    .set(0, 0, 0)
+    .addScaledVector(a, it * it)
+    .addScaledVector(ctrl, 2 * it * t)
+    .addScaledVector(b, t * t);
+  outTan.subVectors(ctrl, a).multiplyScalar(2 * it);
+  _bezTmp.subVectors(b, ctrl).multiplyScalar(2 * t);
+  outTan.add(_bezTmp).normalize();
 }
 
-// ─── Car Geometry ─────────────────────────────────────────────────────────────
+/** Position + tangent at arc distance `s` along the waypoint polyline. */
+function samplePath(
+  pts: THREE.Vector3[],
+  s: number,
+  outPos: THREE.Vector3,
+  outTan: THREE.Vector3,
+) {
+  const lastSeg = pts.length - 2;
+  let i = 0;
+  let u = s;
+  while (i < lastSeg) {
+    const segLen = pts[i].distanceTo(pts[i + 1]);
+    if (u <= segLen) break;
+    u -= segLen;
+    i += 1;
+  }
 
-/**
- * Top-down car silhouette extruded vertically.
- *
- * Shape is drawn in XY with Y+ = forward (hood).
- * After rotateX(+π/2) the tip ends up at +Z (toward camera).
- * After rotateY(π) the tip flips to -Z so that rotation.y=0 → facing North (-Z).
- *
- * Angle convention (same as before):
- *   N=0, NE=-π/4, E=-π/2, SE=-3π/4, S=±π, SW=+3π/4, W=+π/2, NW=+π/4
- */
-function useCarGeometry(): THREE.BufferGeometry {
-  return useMemo(() => {
-    const hw = AGENT_WIDTH / 2;
-    const hl = AGENT_LENGTH / 2;
+  const a = pts[i];
+  const b = pts[i + 1];
+  const len = a.distanceTo(b);
+  if (len < 1e-6) {
+    outPos.copy(b);
+    outTan.set(0, 0, 0);
+    return;
+  }
+  if (u > len) u = len;
+  _segDir.subVectors(b, a).divideScalar(len);
 
-    const shape = new THREE.Shape();
-    shape.moveTo(0, hl);                    // front hood tip
-    shape.lineTo(-hw * 0.55, hl * 0.65);   // windshield left
-    shape.lineTo(-hw, hl * 0.2);           // widest front-left
-    shape.lineTo(-hw, -hl * 0.42);         // body left
-    shape.lineTo(-hw * 0.75, -hl);         // rear left corner
-    shape.lineTo(hw * 0.75, -hl);          // rear right corner
-    shape.lineTo(hw, -hl * 0.42);          // body right
-    shape.lineTo(hw, hl * 0.2);            // widest front-right
-    shape.lineTo(hw * 0.55, hl * 0.65);    // windshield right
-    shape.closePath();
+  // Entering the corner at pts[i+1]
+  if (i < lastSeg) {
+    const nextLen = b.distanceTo(pts[i + 2]);
+    const r = Math.min(CORNER_RADIUS, len / 2, nextLen / 2);
+    if (r > 1e-6 && u > len - r) {
+      const t = (u - (len - r)) / (2 * r);
+      _otherDir.subVectors(pts[i + 2], b).divideScalar(nextLen);
+      _bezA.copy(b).addScaledVector(_segDir, -r);
+      _bezB.copy(b).addScaledVector(_otherDir, r);
+      quadBezier(_bezA, b, _bezB, t, outPos, outTan);
+      return;
+    }
+  }
 
-    const geo = new THREE.ExtrudeGeometry(shape, {
-      depth: AGENT_HEIGHT,
-      bevelEnabled: false,
-    });
+  // Exiting the corner at pts[i]
+  if (i > 0) {
+    const prevLen = pts[i - 1].distanceTo(a);
+    const r = Math.min(CORNER_RADIUS, prevLen / 2, len / 2);
+    if (r > 1e-6 && u < r) {
+      const t = (r + u) / (2 * r);
+      _otherDir.subVectors(a, pts[i - 1]).divideScalar(prevLen);
+      _bezA.copy(a).addScaledVector(_otherDir, -r);
+      _bezB.copy(a).addScaledVector(_segDir, r);
+      quadBezier(_bezA, a, _bezB, t, outPos, outTan);
+      return;
+    }
+  }
 
-    // Centre the extrusion so it sits at y=0
-    geo.translate(0, 0, -AGENT_HEIGHT / 2);
+  outPos.copy(a).addScaledVector(_segDir, u);
+  outTan.copy(_segDir);
+}
 
-    // rotateX(+π/2): shape Y → +Z (tip ends up at +Z, toward camera)
-    geo.rotateX(Math.PI / 2);
+function pathLength(pts: THREE.Vector3[]): number {
+  let total = 0;
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    total += pts[i].distanceTo(pts[i + 1]);
+  }
+  return total;
+}
 
-    // rotateY(π): flip so tip is at -Z → rotation.y=0 now means "facing North"
-    geo.rotateY(Math.PI);
+// ─── Car model ───────────────────────────────────────────────────────────────
+//
+// Low-poly car built from shared geometries/materials. Forward is -Z so that
+// rotation.y = 0 faces North, matching the heading convention above.
 
-    geo.computeVertexNormals();
-    return geo;
-  }, []);
+const CAR_COLORS = [
+  "#e11d48", // red
+  "#2563eb", // blue
+  "#f59e0b", // amber
+  "#059669", // green
+  "#7c3aed", // violet
+  "#0891b2", // cyan
+  "#db2777", // pink
+  "#e2e8f0", // white
+];
+
+function colorForId(id: string): string {
+  let hash = 0;
+  for (let i = 0; i < id.length; i += 1) {
+    hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+  }
+  return CAR_COLORS[hash % CAR_COLORS.length];
+}
+
+const bodyGeo = new THREE.BoxGeometry(0.34, 0.11, 0.64);
+const cabinGeo = new THREE.BoxGeometry(0.28, 0.1, 0.3);
+const wheelGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.055, 10);
+wheelGeo.rotateZ(Math.PI / 2);
+const lightGeo = new THREE.BoxGeometry(0.065, 0.03, 0.02);
+
+const wheelMat = new THREE.MeshStandardMaterial({ color: "#1c1c1f", roughness: 0.9 });
+const glassMat = new THREE.MeshStandardMaterial({
+  color: "#26364a",
+  roughness: 0.25,
+  metalness: 0.4,
+});
+const headlightMat = new THREE.MeshStandardMaterial({
+  color: "#fff7cc",
+  emissive: "#f5d76e",
+  emissiveIntensity: 0.7,
+});
+const taillightMat = new THREE.MeshStandardMaterial({
+  color: "#7f1d1d",
+  emissive: "#dc2626",
+  emissiveIntensity: 0.5,
+});
+
+const bodyMats = new Map<string, THREE.MeshStandardMaterial>();
+function bodyMatFor(color: string): THREE.MeshStandardMaterial {
+  let mat = bodyMats.get(color);
+  if (!mat) {
+    mat = new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.15 });
+    bodyMats.set(color, mat);
+  }
+  return mat;
+}
+
+function CarModel({ color }: { color: string }) {
+  const bodyMat = bodyMatFor(color);
+  return (
+    <group>
+      <mesh geometry={bodyGeo} material={bodyMat} position={[0, 0.115, 0]} />
+      <mesh geometry={cabinGeo} material={glassMat} position={[0, 0.21, 0.05]} />
+      <mesh geometry={wheelGeo} material={wheelMat} position={[-0.17, 0.065, -0.19]} />
+      <mesh geometry={wheelGeo} material={wheelMat} position={[0.17, 0.065, -0.19]} />
+      <mesh geometry={wheelGeo} material={wheelMat} position={[-0.17, 0.065, 0.19]} />
+      <mesh geometry={wheelGeo} material={wheelMat} position={[0.17, 0.065, 0.19]} />
+      <mesh geometry={lightGeo} material={headlightMat} position={[-0.1, 0.12, -0.325]} />
+      <mesh geometry={lightGeo} material={headlightMat} position={[0.1, 0.12, -0.325]} />
+      <mesh geometry={lightGeo} material={taillightMat} position={[-0.1, 0.12, 0.325]} />
+      <mesh geometry={lightGeo} material={taillightMat} position={[0.1, 0.12, 0.325]} />
+    </group>
+  );
 }
 
 // ─── AgentMesh ───────────────────────────────────────────────────────────────
+
+type PathState = {
+  pts: THREE.Vector3[];
+  s: number; // distance travelled along the polyline from pts[0]
+  heading: number;
+  initialized: boolean;
+};
 
 type AgentMeshProps = {
   id: string;
   target: [number, number, number];
   tickRateHz: number;
-  angle: number;
+  spawnAngle: number;
 };
 
-function AgentMesh({ id, target, tickRateHz, angle }: AgentMeshProps) {
-  const meshRef = useRef<Mesh>(null);
-  const initializedRef = useRef(false);
-  const carGeo = useCarGeometry();
+function AgentMesh({ id, target, tickRateHz, spawnAngle }: AgentMeshProps) {
+  const groupRef = useRef<Group>(null);
+  const spawnAngleRef = useRef(spawnAngle);
 
   useEffect(() => {
-    if (!meshRef.current) return;
-    if (initializedRef.current) return;
+    spawnAngleRef.current = spawnAngle;
+  }, [spawnAngle]);
 
-    meshRef.current.position.set(target[0], target[1], target[2]);
-    meshRef.current.rotation.y = angle;
-    initializedRef.current = true;
-  }, [target, angle]);
+  const pathRef = useRef<PathState>({
+    pts: [],
+    s: 0,
+    heading: spawnAngle,
+    initialized: false,
+  });
 
-  useFrame((_, delta) => {
-    if (!meshRef.current) return;
+  useEffect(() => {
+    const state = pathRef.current;
+    const group = groupRef.current;
+    const next = new THREE.Vector3(target[0], target[1], target[2]);
 
-    const mesh = meshRef.current;
-    const pos = mesh.position;
-
-    // ── Position interpolation ───────────────────────────────────────────
-    const dx = target[0] - pos.x;
-    const dy = target[1] - pos.y;
-    const dz = target[2] - pos.z;
-    const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-
-    if (dist > TILE_SIZE * MAX_SMOOTH_STEP_TILES) {
-      pos.set(target[0], target[1], target[2]);
-    } else if (dist < 0.0001) {
-      pos.set(target[0], target[1], target[2]);
-    } else {
-      const safeRate = tickRateHz > 0 ? tickRateHz : 1;
-      const smoothTime = 1 / safeRate;
-      const step = (TILE_SIZE / smoothTime) * delta;
-
-      if (step >= dist) {
-        pos.set(target[0], target[1], target[2]);
-      } else {
-        const scale = step / dist;
-        pos.set(pos.x + dx * scale, pos.y + dy * scale, pos.z + dz * scale);
+    const resetTo = (point: THREE.Vector3) => {
+      state.pts = [point];
+      state.s = 0;
+      state.heading = spawnAngleRef.current;
+      state.initialized = true;
+      if (group) {
+        group.position.copy(point);
+        group.rotation.y = state.heading;
       }
+    };
+
+    if (!state.initialized || state.pts.length === 0) {
+      resetTo(next);
+      return;
     }
 
-    // ── Rotation interpolation (exponential smooth) ───────────────────────
-    const current = normalizeAngle(mesh.rotation.y);
-    const targetAngle = normalizeAngle(angle);
+    const last = state.pts[state.pts.length - 1];
+    const dist = last.distanceTo(next);
+    if (dist < 1e-4) return;
 
-    // Shortest angular difference
-    const diff = Math.atan2(
-      Math.sin(targetAngle - current),
-      Math.cos(targetAngle - current),
-    );
+    // Restart / teleport, or a hopelessly backed-up queue: snap.
+    if (dist > TILE_SIZE * MAX_SMOOTH_STEP_TILES || state.pts.length >= MAX_QUEUED_POINTS) {
+      resetTo(next);
+      return;
+    }
 
-    const smoothFactor = 1 - Math.exp(-ROTATION_SMOOTH * delta);
-    mesh.rotation.y = normalizeAngle(current + diff * smoothFactor);
+    state.pts.push(next);
+  }, [target]);
+
+  useFrame((_, delta) => {
+    const group = groupRef.current;
+    const state = pathRef.current;
+    if (!group || !state.initialized || state.pts.length < 2) return;
+
+    const total = pathLength(state.pts);
+    const remaining = total - state.s;
+
+    if (remaining > 1e-4) {
+      const safeRate = tickRateHz > 0 ? tickRateHz : 1;
+      const factor = Math.min(
+        MAX_SPEED_FACTOR,
+        Math.max(MIN_SPEED_FACTOR, remaining / TILE_SIZE),
+      );
+      state.s = Math.min(total, state.s + TILE_SIZE * safeRate * factor * delta);
+    }
+
+    samplePath(state.pts, state.s, _pos, _tan);
+    group.position.copy(_pos);
+    if (_tan.lengthSq() > 1e-6) {
+      state.heading = headingFromTangent(_tan);
+    }
+    group.rotation.y = state.heading;
+
+    // Drop waypoints we are safely past (keeping the corner blend intact).
+    while (state.pts.length > 2) {
+      const firstSeg = state.pts[0].distanceTo(state.pts[1]);
+      if (state.s <= firstSeg + CORNER_RADIUS) break;
+      state.pts.shift();
+      state.s -= firstSeg;
+    }
   });
 
   return (
-    <mesh ref={meshRef} name={id} geometry={carGeo} rotation={[0, angle, 0]}>
-      <meshStandardMaterial color="#ef4444" />
-    </mesh>
+    <group ref={groupRef} name={id} rotation={[0, spawnAngle, 0]}>
+      <CarModel color={colorForId(id)} />
+    </group>
   );
 }
 
 // ─── AgentLayer ──────────────────────────────────────────────────────────────
-
-type TrackedAgent = {
-  dir: TileDir;
-  angle: number;
-  x: number;
-  y: number;
-};
-
-type WorldAgent = {
-  id: string;
-  world: [number, number, number];
-  angle: number;
-};
 
 type AgentLayerProps = {
   tickRateHz: number;
@@ -190,17 +335,10 @@ export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
   const grid = useAppStore((state) => state.grid);
   const agents = useAppStore((state) => state.agents);
 
-  const trackingRef = useRef<Map<string, TrackedAgent>>(new Map());
-  const [worldAgents, setWorldAgents] = useState<WorldAgent[]>([]);
+  const worldAgents = useMemo(() => {
+    if (!grid) return [];
 
-  useEffect(() => {
-    if (!grid) {
-      return;
-    }
-
-    const tracking = trackingRef.current;
-
-    const result = agents
+    return agents
       .filter(
         (agent) =>
           agent.x >= 0 &&
@@ -210,46 +348,12 @@ export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
       )
       .map((agent) => {
         const tileDir = grid.tiles[agent.y][agent.x]?.dir;
-        const prev = tracking.get(agent.id);
-
-        let angle = prev?.angle ?? 0;
-
-        if (tileDir) {
-          const jumpedFar =
-            !!prev &&
-            (Math.abs(agent.x - prev.x) > RESET_ANGLE_STEP_TILES ||
-              Math.abs(agent.y - prev.y) > RESET_ANGLE_STEP_TILES);
-
-          if (!prev || jumpedFar) {
-            // ── First sighting / restart jump: seed from tile direction ──
-            angle = dirToInitialAngle(tileDir);
-          } else if (prev.dir !== tileDir) {
-            // ── Subsequent: accumulate delta ─────────────────────────
-            const delta = dirDeltaAngle(prev.dir, tileDir);
-            angle = normalizeAngle(prev.angle + delta);
-          }
-
-          tracking.set(agent.id, { dir: tileDir, angle, x: agent.x, y: agent.y });
-        } else if (prev) {
-          tracking.set(agent.id, { ...prev, x: agent.x, y: agent.y });
-        }
-
         return {
           id: agent.id,
-          world: gridToWorldPosition(grid, agent.x, agent.y, 1, AGENT_HEIGHT),
-          angle,
+          world: gridToWorldPosition(grid, agent.x, agent.y, 1, 0),
+          spawnAngle: tileDir ? dirToInitialAngle(tileDir) : 0,
         };
       });
-
-    // Clean up stale entries
-    const currentIds = new Set(agents.map((a) => a.id));
-    for (const key of tracking.keys()) {
-      if (!currentIds.has(key)) {
-        tracking.delete(key);
-      }
-    }
-
-    setWorldAgents(result);
   }, [agents, grid]);
 
   if (!grid) return null;
@@ -262,7 +366,7 @@ export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
           id={agent.id}
           target={agent.world}
           tickRateHz={tickRateHz}
-          angle={agent.angle}
+          spawnAngle={agent.spawnAngle}
         />
       ))}
     </>
