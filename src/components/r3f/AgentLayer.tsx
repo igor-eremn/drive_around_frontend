@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import type { InstancedMesh, Mesh } from "three";
@@ -9,20 +9,26 @@ import { agentVisuals } from "./agentVisuals";
 
 // ─── Tuning ──────────────────────────────────────────────────────────────────
 
-// A single backend step moves 1 tile; anything farther is a teleport (restart).
-const MAX_SMOOTH_STEP_TILES = 1.25;
+// A single backend step moves at most ~1.42 tiles (diagonal lane change);
+// anything farther is a teleport (restart).
+const MAX_SMOOTH_STEP_TILES = 1.75;
 
 // How wide the rounded corner is. Must stay <= TILE_SIZE / 2 so the blend
 // zones of two consecutive waypoints never overlap.
 const CORNER_RADIUS = TILE_SIZE * 0.45;
 
-// Speed adapts to how much path is queued: slows when starved, hurries when
-// the queue backs up, so motion stays continuous across tick jitter.
-const MIN_SPEED_FACTOR = 0.5;
-const MAX_SPEED_FACTOR = 2.5;
+// Cars render this many ticks behind the newest waypoint (standard entity
+// interpolation): waypoints get evenly spaced timestamps and the car moves
+// through them at constant speed, so motion stays perfectly smooth no matter
+// how tick messages jitter. Ticks only change the speed, never the smoothness.
+const INTERP_DELAY_TICKS = 1.35;
 
 // Hard cap on queued waypoints before giving up and teleporting to the end.
 const MAX_QUEUED_POINTS = 10;
+
+function nowSeconds(): number {
+  return performance.now() / 1000;
+}
 
 // ─── Heading helpers ─────────────────────────────────────────────────────────
 
@@ -210,7 +216,7 @@ const selectionRingMat = new THREE.MeshBasicMaterial({
 
 type PathState = {
   pts: THREE.Vector3[];
-  s: number;
+  times: number[]; // arrival timestamp per waypoint (seconds, evenly spaced)
   heading: number;
 };
 
@@ -266,9 +272,16 @@ export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
   }, [agents, grid]);
 
   // ── Feed backend targets into per-agent waypoint queues ──
+  // Every new waypoint gets a timestamp exactly one tick after the previous
+  // one (or "now" when catching up), so playback speed is uniform even when
+  // the WebSocket delivery jitters.
+  const prevIdsKeyRef = useRef("");
   useEffect(() => {
     const states = statesRef.current;
     const ids: string[] = [];
+    const now = nowSeconds();
+    const rate = tickRateRef.current > 0 ? tickRateRef.current : 1;
+    const interval = 1 / rate;
 
     for (const agent of worldAgents) {
       ids.push(agent.id);
@@ -276,7 +289,7 @@ export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
       const state = states.get(agent.id);
 
       if (!state) {
-        states.set(agent.id, { pts: [next], s: 0, heading: agent.spawnAngle });
+        states.set(agent.id, { pts: [next], times: [now], heading: agent.spawnAngle });
         continue;
       }
 
@@ -287,12 +300,13 @@ export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
       if (dist > TILE_SIZE * MAX_SMOOTH_STEP_TILES || state.pts.length >= MAX_QUEUED_POINTS) {
         // Restart / teleport, or a hopelessly backed-up queue: snap.
         state.pts = [next];
-        state.s = 0;
+        state.times = [now];
         state.heading = agent.spawnAngle;
         continue;
       }
 
       state.pts.push(next);
+      state.times.push(Math.max(now, state.times[state.times.length - 1] + interval));
     }
 
     orderRef.current = ids;
@@ -305,21 +319,24 @@ export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
         agentVisuals.delete(key);
       }
     }
+
+    // Per-agent body colors (re-applied whenever the id set changes; also
+    // covers the instanced mesh remounting on count changes).
+    const idsKey = ids.join("|");
+    const body = bodyRef.current;
+    if (body && idsKey !== prevIdsKeyRef.current) {
+      prevIdsKeyRef.current = idsKey;
+      for (let i = 0; i < ids.length; i += 1) {
+        body.setColorAt(i, colorForId(ids[i]));
+      }
+      if (body.instanceColor) body.instanceColor.needsUpdate = true;
+    }
   }, [worldAgents]);
 
-  // ── Per-agent body colors ──
   const count = worldAgents.length;
-  useLayoutEffect(() => {
-    const body = bodyRef.current;
-    if (!body) return;
-    for (let i = 0; i < orderRef.current.length; i += 1) {
-      body.setColorAt(i, colorForId(orderRef.current[i]));
-    }
-    if (body.instanceColor) body.instanceColor.needsUpdate = true;
-  }, [count]);
 
-  // ── Frame loop: advance paths, write instance matrices ──
-  useFrame((_, delta) => {
+  // ── Frame loop: sample timed paths, write instance matrices ──
+  useFrame(() => {
     const body = bodyRef.current;
     const cabin = cabinRef.current;
     const wheels = wheelsRef.current;
@@ -330,34 +347,48 @@ export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
     const states = statesRef.current;
     const order = orderRef.current;
     const rate = tickRateRef.current > 0 ? tickRateRef.current : 1;
+    const renderTime = nowSeconds() - INTERP_DELAY_TICKS / rate;
+    // How long the corner blend needs the previous waypoint to stick around.
+    const cornerMargin = CORNER_RADIUS / (TILE_SIZE * rate);
 
     for (let i = 0; i < order.length; i += 1) {
       const state = states.get(order[i]);
       if (!state) continue;
 
-      if (state.pts.length >= 2) {
-        const total = pathLength(state.pts);
-        const remaining = total - state.s;
-        if (remaining > 1e-4) {
-          const factor = Math.min(
-            MAX_SPEED_FACTOR,
-            Math.max(MIN_SPEED_FACTOR, remaining / TILE_SIZE),
-          );
-          state.s = Math.min(total, state.s + TILE_SIZE * rate * factor * delta);
+      const pts = state.pts;
+      const times = state.times;
+
+      if (pts.length >= 2) {
+        // Arc distance at renderTime: linear in time within each segment.
+        let s: number;
+        if (renderTime <= times[0]) {
+          s = 0;
+        } else if (renderTime >= times[times.length - 1]) {
+          s = pathLength(pts);
+        } else {
+          let k = 0;
+          while (k < times.length - 2 && renderTime >= times[k + 1]) k += 1;
+          s = 0;
+          for (let j = 0; j < k; j += 1) {
+            s += pts[j].distanceTo(pts[j + 1]);
+          }
+          const span = times[k + 1] - times[k];
+          const frac = span > 1e-6 ? (renderTime - times[k]) / span : 1;
+          s += pts[k].distanceTo(pts[k + 1]) * frac;
         }
-        samplePath(state.pts, state.s, _pos, _tan);
+
+        samplePath(pts, s, _pos, _tan);
         if (_tan.lengthSq() > 1e-6) {
           state.heading = headingFromTangent(_tan);
         }
+
         // Drop waypoints we are safely past (keeping the corner blend intact).
-        while (state.pts.length > 2) {
-          const firstSeg = state.pts[0].distanceTo(state.pts[1]);
-          if (state.s <= firstSeg + CORNER_RADIUS) break;
-          state.pts.shift();
-          state.s -= firstSeg;
+        while (pts.length > 2 && renderTime - times[1] > cornerMargin) {
+          pts.shift();
+          times.shift();
         }
       } else {
-        _pos.copy(state.pts[0]);
+        _pos.copy(pts[0]);
       }
 
       // Publish for the follow camera.
@@ -410,7 +441,11 @@ export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
     event.stopPropagation();
     if (event.instanceId === undefined) return;
     const id = orderRef.current[event.instanceId];
-    if (id) setSelectedAgent(id);
+    if (id) {
+      setSelectedAgent(id);
+      // Selecting a car locks the camera above it right away.
+      useAppStore.getState().setCameraMode("top");
+    }
   };
 
   if (!grid || count === 0) return null;

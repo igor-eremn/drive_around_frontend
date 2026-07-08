@@ -8,16 +8,18 @@ import { TILE_HEIGHT, TILE_SIZE, gridToWorldPosition } from "./mapGeometry";
 type Position = [number, number, number];
 type FlatMark = { pos: Position; rotY: number };
 
-// ─── Palette ─────────────────────────────────────────────────────────────────
+// ─── Palette (urban) ─────────────────────────────────────────────────────────
 
-const GRASS_A = "#4d8a45";
-const GRASS_B = "#447c3d";
+const SIDEWALK_COLOR = "#b6b0a4"; // warm concrete next to roads
+const GROUND_A = "#8b9197"; // inner-block pavement checker
+const GROUND_B = "#84898f";
 const ROAD_COLOR = "#3d4045"; // asphalt
+const WATER_COLOR = "#2f6ea8";
+const RAIL_COLOR = "#cfd4da";
 const EDGE_LINE_COLOR = "#e5e7eb"; // white edge line
-const DIVIDER_COLOR = "#eab308"; // yellow center divider
+const DIVIDER_COLOR = "#eab308"; // yellow center divider (opposing traffic)
+const LANE_DASH_COLOR = "#d9dde2"; // white dashes between same-direction lanes
 const ARROW_COLOR = "#f8fafc";
-const HOUSE_WALL_COLOR = "#e7d6b8";
-const HOUSE_ROOF_COLOR = "#c2542b";
 
 // Flat road markings float slightly above the tile top to avoid z-fighting.
 const TILE_TOP = TILE_HEIGHT;
@@ -28,6 +30,8 @@ const LINE_WIDTH = 0.055;
 const LINE_EDGE_INSET = TILE_SIZE / 2 - 0.07;
 const DASH_LENGTH = TILE_SIZE * 0.3;
 const DASH_OFFSET = TILE_SIZE * 0.25;
+
+const WATER_HEIGHT = 0.72;
 
 // Direction arrows only every few tiles so the road isn't covered in them.
 const ARROW_EVERY = 3;
@@ -47,8 +51,8 @@ const DIR_ANGLE: Record<TileDir, number> = {
 const CARDINALS: TileDir[] = ["N", "S", "E", "W"];
 
 // Direction components: a diagonal corner tile like NE carries both an N and
-// an E flow component. Used to decide where the center divider belongs, so
-// turning tiles get their dashes too.
+// an E flow component. Used to decide where dividers belong, so turning
+// tiles get their dashes too.
 const EW_COMPONENT: Partial<Record<TileDir, "E" | "W">> = {
   E: "E",
   W: "W",
@@ -77,18 +81,19 @@ function flatPlane(width: number, depth: number): THREE.BufferGeometry {
 
 const edgeLineGeo = flatPlane(TILE_SIZE * 0.98, LINE_WIDTH);
 const dashGeo = flatPlane(DASH_LENGTH, LINE_WIDTH);
+const laneDashGeo = flatPlane(TILE_SIZE * 0.34, 0.045);
 const stopLineGeo = flatPlane(TILE_SIZE * 0.82, 0.12);
 
 /** Road-style arrow (stem + triangular head), tip pointing -Z at rotY = 0. */
 function buildArrowGeometry(): THREE.BufferGeometry {
   const shape = new THREE.Shape();
   shape.moveTo(0, 0.23); // tip
-  shape.lineTo(-0.11, 0.03); // head left
+  shape.lineTo(-0.11, 0.03);
   shape.lineTo(-0.045, 0.03);
-  shape.lineTo(-0.045, -0.23); // stem bottom left
-  shape.lineTo(0.045, -0.23); // stem bottom right
+  shape.lineTo(-0.045, -0.23);
+  shape.lineTo(0.045, -0.23);
   shape.lineTo(0.045, 0.03);
-  shape.lineTo(0.11, 0.03); // head right
+  shape.lineTo(0.11, 0.03);
   shape.closePath();
 
   const geo = new THREE.ShapeGeometry(shape);
@@ -100,8 +105,10 @@ function buildArrowGeometry(): THREE.BufferGeometry {
 const arrowGeo = buildArrowGeometry();
 
 const tileGeo = new THREE.BoxGeometry(TILE_SIZE, TILE_HEIGHT, TILE_SIZE);
-const houseWallGeo = new THREE.BoxGeometry(0.62, 0.5, 0.62);
-const houseRoofGeo = new THREE.BoxGeometry(0.72, 0.09, 0.72);
+const waterGeo = new THREE.BoxGeometry(TILE_SIZE, WATER_HEIGHT, TILE_SIZE);
+// Bridge railing: a low wall along the edge of a bridge tile.
+const railGeo = new THREE.BoxGeometry(TILE_SIZE, 0.16, 0.06);
+railGeo.translate(0, TILE_HEIGHT + 0.08 - LINE_Y, 0); // positioned via LINE-height marks
 
 // ─── Instanced helpers ───────────────────────────────────────────────────────
 
@@ -109,10 +116,12 @@ function BoxInstances({
   positions,
   geometry,
   color,
+  y,
 }: {
   positions: Position[];
   geometry: THREE.BufferGeometry;
   color: string;
+  y?: number;
 }) {
   const meshRef = useRef<InstancedMesh>(null);
 
@@ -120,13 +129,13 @@ function BoxInstances({
     if (!meshRef.current) return;
     const temp = new Object3D();
     for (let i = 0; i < positions.length; i += 1) {
-      const [x, y, z] = positions[i];
-      temp.position.set(x, y, z);
+      const [x, py, z] = positions[i];
+      temp.position.set(x, y ?? py, z);
       temp.updateMatrix();
       meshRef.current.setMatrixAt(i, temp.matrix);
     }
     meshRef.current.instanceMatrix.needsUpdate = true;
-  }, [positions]);
+  }, [positions, y]);
 
   if (positions.length === 0) return null;
 
@@ -137,16 +146,18 @@ function BoxInstances({
   );
 }
 
-function FlatMarkInstances({
+function MarkInstances({
   marks,
   geometry,
   color,
   opacity = 1,
+  lit = false,
 }: {
   marks: FlatMark[];
   geometry: THREE.BufferGeometry;
   color: string;
   opacity?: number;
+  lit?: boolean;
 }) {
   const meshRef = useRef<InstancedMesh>(null);
 
@@ -167,12 +178,16 @@ function FlatMarkInstances({
 
   return (
     <instancedMesh ref={meshRef} args={[geometry, undefined, marks.length]}>
-      <meshBasicMaterial
-        color={color}
-        transparent={opacity < 1}
-        opacity={opacity}
-        depthWrite={opacity >= 1}
-      />
+      {lit ? (
+        <meshLambertMaterial color={color} />
+      ) : (
+        <meshBasicMaterial
+          color={color}
+          transparent={opacity < 1}
+          opacity={opacity}
+          depthWrite={opacity >= 1}
+        />
+      )}
     </instancedMesh>
   );
 }
@@ -190,23 +205,30 @@ function isIntersection(grid: Grid, x: number, y: number): boolean {
   return grid.tiles[y][x].type === "intersection";
 }
 
+function isWater(grid: Grid, x: number, y: number): boolean {
+  if (x < 0 || y < 0 || x >= grid.width || y >= grid.height) return false;
+  return grid.tiles[y][x].type === "water";
+}
+
 function dirAt(grid: Grid, x: number, y: number): TileDir | undefined {
   if (x < 0 || y < 0 || x >= grid.width || y >= grid.height) return undefined;
   return grid.tiles[y][x].dir;
 }
 
 type TileGroups = {
-  grassA: Position[];
-  grassB: Position[];
+  sidewalk: Position[];
+  groundA: Position[];
+  groundB: Position[];
   road: Position[];
-  houses: Position[];
+  water: Position[];
+  rails: FlatMark[];
   edgeLines: FlatMark[];
   dividerDashes: FlatMark[];
+  laneDashes: FlatMark[];
   stopLines: FlatMark[];
   arrows: FlatMark[];
 };
 
-// Direction of the cell a cardinal lane exits into.
 const FORWARD: Record<string, [number, number]> = {
   N: [0, -1],
   S: [0, 1],
@@ -216,18 +238,22 @@ const FORWARD: Record<string, [number, number]> = {
 
 function groupTiles(grid: Grid): TileGroups {
   const groups: TileGroups = {
-    grassA: [],
-    grassB: [],
+    sidewalk: [],
+    groundA: [],
+    groundB: [],
     road: [],
-    houses: [],
+    water: [],
+    rails: [],
     edgeLines: [],
     dividerDashes: [],
+    laneDashes: [],
     stopLines: [],
     arrows: [],
   };
 
   const half = TILE_SIZE / 2;
   const stopInset = TILE_SIZE / 2 - 0.1;
+  const railInset = TILE_SIZE / 2 - 0.05;
 
   for (let y = 0; y < grid.height; y += 1) {
     for (let x = 0; x < grid.width; x += 1) {
@@ -235,16 +261,43 @@ function groupTiles(grid: Grid): TileGroups {
       const [cx, , cz] = gridToWorldPosition(grid, x, y, 0, TILE_HEIGHT);
       const base: Position = [cx, TILE_HEIGHT / 2, cz];
 
+      if (tile.type === "water") {
+        groups.water.push([cx, WATER_HEIGHT / 2, cz]);
+        continue;
+      }
+
       if (tile.type !== "road" && tile.type !== "intersection") {
-        // Grass under everything that isn't drivable, in a subtle checker.
-        ((x + y) % 2 === 0 ? groups.grassA : groups.grassB).push(base);
-        if (tile.type === "house") {
-          groups.houses.push([cx, 0, cz]);
+        // Urban ground: sidewalks along roads, pavement checker elsewhere.
+        const nextToRoad =
+          isDrivable(grid, x, y - 1) ||
+          isDrivable(grid, x, y + 1) ||
+          isDrivable(grid, x - 1, y) ||
+          isDrivable(grid, x + 1, y);
+        if (nextToRoad) {
+          groups.sidewalk.push(base);
+        } else {
+          ((x + y) % 2 === 0 ? groups.groundA : groups.groundB).push(base);
         }
         continue;
       }
 
       groups.road.push(base);
+
+      // ── Bridge railings along edges that border water ──
+      if (tile.bridge) {
+        if (isWater(grid, x, y - 1)) {
+          groups.rails.push({ pos: [cx, LINE_Y, cz - railInset], rotY: 0 });
+        }
+        if (isWater(grid, x, y + 1)) {
+          groups.rails.push({ pos: [cx, LINE_Y, cz + railInset], rotY: 0 });
+        }
+        if (isWater(grid, x - 1, y)) {
+          groups.rails.push({ pos: [cx - railInset, LINE_Y, cz], rotY: Math.PI / 2 });
+        }
+        if (isWater(grid, x + 1, y)) {
+          groups.rails.push({ pos: [cx + railInset, LINE_Y, cz], rotY: Math.PI / 2 });
+        }
+      }
 
       // ── White edge lines along borders with non-drivable tiles ──
       if (!isDrivable(grid, x, y - 1)) {
@@ -272,19 +325,21 @@ function groupTiles(grid: Grid): TileGroups {
       const dir = tile.dir;
       if (!dir) continue;
 
-      // ── Yellow dashed divider between opposite-direction flows ──
-      // Compared via direction *components* so turning (diagonal) tiles get
-      // their dashes too. Only south/east neighbours are checked so each
-      // shared edge is emitted exactly once.
+      // ── Lane separators (checked toward south/east so each shared edge is
+      // emitted exactly once) ──
       const south = dirAt(grid, x, y + 1);
       if (south) {
         const a = EW_COMPONENT[dir];
         const b = EW_COMPONENT[south];
         if (a && b && a !== b) {
+          // Opposing flows: yellow center divider.
           groups.dividerDashes.push(
             { pos: [cx - DASH_OFFSET, LINE_Y, cz + half], rotY: 0 },
             { pos: [cx + DASH_OFFSET, LINE_Y, cz + half], rotY: 0 },
           );
+        } else if (dir === south && (dir === "E" || dir === "W")) {
+          // Same-direction lanes: white dashed separator.
+          groups.laneDashes.push({ pos: [cx, LINE_Y, cz + half], rotY: 0 });
         }
       }
       const east = dirAt(grid, x + 1, y);
@@ -296,6 +351,8 @@ function groupTiles(grid: Grid): TileGroups {
             { pos: [cx + half, LINE_Y, cz - DASH_OFFSET], rotY: Math.PI / 2 },
             { pos: [cx + half, LINE_Y, cz + DASH_OFFSET], rotY: Math.PI / 2 },
           );
+        } else if (dir === east && (dir === "N" || dir === "S")) {
+          groups.laneDashes.push({ pos: [cx + half, LINE_Y, cz], rotY: Math.PI / 2 });
         }
       }
 
@@ -330,41 +387,37 @@ export default function MapTiles() {
 
   if (!grid || !groups) return null;
 
-  const houseWalls: Position[] = groups.houses.map(([x, , z]) => [
-    x,
-    TILE_HEIGHT + 0.25,
-    z,
-  ]);
-  const houseRoofs: Position[] = groups.houses.map(([x, , z]) => [
-    x,
-    TILE_HEIGHT + 0.545,
-    z,
-  ]);
-
   return (
     <>
-      <BoxInstances positions={groups.grassA} geometry={tileGeo} color={GRASS_A} />
-      <BoxInstances positions={groups.grassB} geometry={tileGeo} color={GRASS_B} />
+      <BoxInstances positions={groups.sidewalk} geometry={tileGeo} color={SIDEWALK_COLOR} />
+      <BoxInstances positions={groups.groundA} geometry={tileGeo} color={GROUND_A} />
+      <BoxInstances positions={groups.groundB} geometry={tileGeo} color={GROUND_B} />
       <BoxInstances positions={groups.road} geometry={tileGeo} color={ROAD_COLOR} />
-      <BoxInstances positions={houseWalls} geometry={houseWallGeo} color={HOUSE_WALL_COLOR} />
-      <BoxInstances positions={houseRoofs} geometry={houseRoofGeo} color={HOUSE_ROOF_COLOR} />
-      <FlatMarkInstances
+      <BoxInstances positions={groups.water} geometry={waterGeo} color={WATER_COLOR} />
+      <MarkInstances marks={groups.rails} geometry={railGeo} color={RAIL_COLOR} lit />
+      <MarkInstances
         marks={groups.edgeLines}
         geometry={edgeLineGeo}
         color={EDGE_LINE_COLOR}
         opacity={0.85}
       />
-      <FlatMarkInstances
+      <MarkInstances
         marks={groups.dividerDashes}
         geometry={dashGeo}
         color={DIVIDER_COLOR}
       />
-      <FlatMarkInstances
+      <MarkInstances
+        marks={groups.laneDashes}
+        geometry={laneDashGeo}
+        color={LANE_DASH_COLOR}
+        opacity={0.8}
+      />
+      <MarkInstances
         marks={groups.stopLines}
         geometry={stopLineGeo}
         color={EDGE_LINE_COLOR}
       />
-      <FlatMarkInstances
+      <MarkInstances
         marks={groups.arrows}
         geometry={arrowGeo}
         color={ARROW_COLOR}

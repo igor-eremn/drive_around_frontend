@@ -1,9 +1,11 @@
-export type TileType = "road" | "house" | "empty" | "intersection";
+export type TileType = "road" | "house" | "empty" | "intersection" | "water";
 export type TileDir = "N" | "S" | "E" | "W" | "NE" | "NW" | "SE" | "SW";
 
 export type Tile = {
   type: TileType;
   dir?: TileDir;
+  // Road tile crossing water (rendered with railings).
+  bridge?: boolean;
 };
 
 export type Grid = {

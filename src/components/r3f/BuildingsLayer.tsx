@@ -131,14 +131,14 @@ function scaleBoxUVs(geo: THREE.BoxGeometry, w: number, h: number, d: number) {
 
 // Tier stack per building size: taller buildings get set-backs.
 function tiersFor(floors: number): { hFrac: number; fpFrac: number }[] {
-  if (floors >= 9) {
+  if (floors >= 12) {
     return [
       { hFrac: 0.5, fpFrac: 1 },
       { hFrac: 0.3, fpFrac: 0.82 },
       { hFrac: 0.2, fpFrac: 0.66 },
     ];
   }
-  if (floors >= 5) {
+  if (floors >= 6) {
     return [
       { hFrac: 0.62, fpFrac: 1 },
       { hFrac: 0.38, fpFrac: 0.8 },

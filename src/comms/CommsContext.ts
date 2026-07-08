@@ -1,11 +1,5 @@
 import { createContext, useContext } from "react";
 
-export type CommsLogEntry = {
-  ts: string;
-  direction: "read" | "write" | "state";
-  message: string;
-};
-
 export type CommsContextValue = {
   connected: boolean;
   connectionState: "connecting" | "connected" | "disconnected" | "reconnecting";
@@ -16,10 +10,6 @@ export type CommsContextValue = {
   pauseSimulation: () => void;
   resumeSimulation: () => void;
   restartSimulation: () => void;
-  lastRead: string;
-  lastWrite: string;
-  lastAgentCoords: string;
-  logs: CommsLogEntry[];
 };
 
 export const CommsContext = createContext<CommsContextValue>({
@@ -32,10 +22,6 @@ export const CommsContext = createContext<CommsContextValue>({
   pauseSimulation: () => {},
   resumeSimulation: () => {},
   restartSimulation: () => {},
-  lastRead: "-",
-  lastWrite: "-",
-  lastAgentCoords: "-",
-  logs: [],
 });
 
 export function useComms() {

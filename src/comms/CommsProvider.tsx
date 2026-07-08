@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CommsContext, type CommsLogEntry } from "./CommsContext";
+import { CommsContext } from "./CommsContext";
 import type { Building, Grid, LightState, Tile, TileDir, TileType } from "../store/grid";
 import type { Agent } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
+
+// NOTE: this provider deliberately keeps NO per-message React state (no log
+// feed, no "last read" strings) and never console.logs message payloads.
+// Both used to run on every tick: the state churn re-rendered the whole app
+// several times per tick, and Chrome retains console.log'd objects forever,
+// which leaked hundreds of MB per hour at higher tick rates.
 
 type Envelope = {
   type: string;
@@ -14,7 +20,8 @@ function isTileType(value: unknown): value is TileType {
     value === "road" ||
     value === "house" ||
     value === "empty" ||
-    value === "intersection"
+    value === "intersection" ||
+    value === "water"
   );
 }
 
@@ -173,7 +180,6 @@ type CommsProviderProps = {
 };
 
 const WS_URL = import.meta.env.VITE_BACKEND_WS_URL ?? "ws://localhost:8080/ws";
-const MAX_LOGS = 14;
 
 export default function CommsProvider({ children }: CommsProviderProps) {
   const setGrid = useAppStore((state) => state.setGrid);
@@ -188,31 +194,15 @@ export default function CommsProvider({ children }: CommsProviderProps) {
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [tickRateHz, setTickRateHz] = useState(1);
   const [simulationPaused, setSimulationPaused] = useState(false);
-  const [lastRead, setLastRead] = useState("-");
-  const [lastWrite, setLastWrite] = useState("-");
-  const [lastAgentCoords, setLastAgentCoords] = useState("-");
-  const [logs, setLogs] = useState<CommsLogEntry[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stoppedRef = useRef(false);
   const socketSessionRef = useRef(0);
 
-  const addLog = (direction: CommsLogEntry["direction"], message: string) => {
-    const entry: CommsLogEntry = {
-      ts: new Date().toLocaleTimeString(),
-      direction,
-      message,
-    };
-    setLogs((prev) => [entry, ...prev].slice(0, MAX_LOGS));
-  };
-
   const setTickRate = useCallback((nextRate: number) => {
     const bounded = Math.min(50, Math.max(1, Math.round(nextRate)));
     const ws = wsRef.current;
-    if (!ws || ws.readyState !== WebSocket.OPEN) {
-      addLog("state", "cannot set tick rate while disconnected");
-      return;
-    }
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
 
     ws.send(
       JSON.stringify({
@@ -220,19 +210,12 @@ export default function CommsProvider({ children }: CommsProviderProps) {
         data: { tickRateHz: bounded },
       }),
     );
-    setLastWrite("simulation.set_tick_rate");
-    addLog("write", `simulation.set_tick_rate=${bounded}`);
   }, []);
 
   const sendControlMessage = useCallback((type: string) => {
     const ws = wsRef.current;
-    if (!ws || ws.readyState !== WebSocket.OPEN) {
-      addLog("state", `cannot send ${type} while disconnected`);
-      return;
-    }
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
     ws.send(JSON.stringify({ type, data: {} }));
-    setLastWrite(type);
-    addLog("write", type);
   }, []);
 
   const pauseSimulation = useCallback(() => sendControlMessage("simulation.pause"), [sendControlMessage]);
@@ -244,8 +227,7 @@ export default function CommsProvider({ children }: CommsProviderProps) {
 
     const connect = (isRetry: boolean) => {
       setConnectionState(isRetry ? "reconnecting" : "connecting");
-      addLog("state", isRetry ? "Reconnecting to backend" : "Connecting to backend");
-      console.log("[comms] stage: connecting", WS_URL, isRetry ? "(retry)" : "");
+      console.log("[comms] connecting", WS_URL, isRetry ? "(retry)" : "");
 
       const ws = new WebSocket(WS_URL);
       const sessionId = socketSessionRef.current + 1;
@@ -256,118 +238,76 @@ export default function CommsProvider({ children }: CommsProviderProps) {
         if (sessionId !== socketSessionRef.current) return;
         setReconnectAttempt(0);
         setConnectionState("connected");
-        addLog("state", "Connected");
-        console.log("[comms] stage: connected");
         setConnected(true);
+        console.log("[comms] connected, requesting map");
         if (reconnectTimerRef.current) {
           clearTimeout(reconnectTimerRef.current);
           reconnectTimerRef.current = null;
         }
 
         const requestMap: Envelope = { type: "grid.request", data: {} };
-        const payload = JSON.stringify(requestMap);
-        ws.send(payload);
-        setLastWrite("grid.request");
-        addLog("write", "grid.request");
-        console.log("[comms] stage: requested map");
+        ws.send(JSON.stringify(requestMap));
       };
 
       ws.onmessage = (event) => {
         if (sessionId !== socketSessionRef.current) return;
-        // console.log("[comms] stage: message received", event.data);
 
         let envelope: Envelope;
         try {
           envelope = JSON.parse(event.data) as Envelope;
         } catch {
-          addLog("read", "ignored non-json message");
-          console.log("[comms] stage: message ignored (not json)");
           return;
         }
 
-        setLastRead(envelope.type ?? "unknown");
-        addLog("read", envelope.type ?? "unknown");
-
-        if (envelope.type === "grid.init") {
-          const grid = parseGridPayload(envelope.data);
-          if (!grid) {
-            addLog("read", "grid.init invalid payload");
-            console.log("[comms] stage: grid.init invalid payload");
+        switch (envelope.type) {
+          case "grid.init": {
+            const grid = parseGridPayload(envelope.data);
+            if (grid) setGrid(grid);
             return;
           }
-
-          setGrid(grid);
-          addLog("state", `grid saved ${grid.width}x${grid.height}`);
-          console.log("[comms] stage: grid saved to zustand", grid);
-          return;
-        }
-
-        if (envelope.type === "simulation.init") {
-          if (
-            typeof envelope.data === "object" &&
-            envelope.data !== null &&
-            "tickRateHz" in envelope.data &&
-            typeof (envelope.data as { tickRateHz: unknown }).tickRateHz === "number"
-          ) {
-            const payload = envelope.data as {
-              tickRateHz: number;
-              paused?: unknown;
-            };
-            const rate = payload.tickRateHz;
-            setTickRateHz(rate > 0 ? rate : 1);
-            setSimulationPaused(payload.paused === true);
-            addLog("state", `tickRateHz=${rate}, paused=${payload.paused === true}`);
+          case "simulation.init": {
+            if (
+              typeof envelope.data === "object" &&
+              envelope.data !== null &&
+              "tickRateHz" in envelope.data &&
+              typeof (envelope.data as { tickRateHz: unknown }).tickRateHz === "number"
+            ) {
+              const payload = envelope.data as { tickRateHz: number; paused?: unknown };
+              setTickRateHz(payload.tickRateHz > 0 ? payload.tickRateHz : 1);
+              setSimulationPaused(payload.paused === true);
+            }
             return;
           }
-
-          addLog("read", "simulation.init invalid payload");
-          return;
-        }
-
-        if (envelope.type === "buildings.init") {
-          const buildings = parseBuildingsPayload(envelope.data);
-          if (!buildings) {
-            addLog("read", "buildings.init invalid payload");
+          case "buildings.init": {
+            const buildings = parseBuildingsPayload(envelope.data);
+            if (buildings) setBuildings(buildings);
             return;
           }
-          setBuildings(buildings);
-          addLog("state", `buildings saved count=${buildings.length}`);
-          return;
-        }
-
-        if (envelope.type === "lights.init" || envelope.type === "lights.update") {
-          const lights = parseLightsPayload(envelope.data);
-          if (!lights) {
-            addLog("read", `${envelope.type} invalid payload`);
+          case "lights.init":
+          case "lights.update": {
+            const lights = parseLightsPayload(envelope.data);
+            if (lights) setLights(lights);
             return;
           }
-          setLights(lights);
-          return;
-        }
-
-        if (envelope.type === "agents.init" || envelope.type === "agents.update") {
-          const agents = parseAgentsPayload(envelope.data);
-          if (!agents) {
-            addLog("read", `${envelope.type} invalid payload`);
-            console.log(`[comms] stage: ${envelope.type} invalid payload`);
+          case "agents.init":
+          case "agents.update": {
+            const agents = parseAgentsPayload(envelope.data);
+            if (!agents) return;
+            if (envelope.type === "agents.init") {
+              setAgents(agents);
+            } else {
+              applyAgentsUpdate(agents);
+            }
             return;
           }
-
-          if (envelope.type === "agents.init") {
-            setAgents(agents);
-          } else {
-            applyAgentsUpdate(agents);
-          }
-          // With hundreds of agents a full coord dump is too expensive to
-          // build every tick — keep a cheap summary instead.
-          setLastAgentCoords(`${agents.length} agents`);
+          default:
+            return;
         }
       };
 
-      ws.onerror = (event) => {
+      ws.onerror = () => {
         if (sessionId !== socketSessionRef.current) return;
-        addLog("state", "Socket error");
-        console.log("[comms] stage: socket error", event);
+        console.log("[comms] socket error");
       };
 
       ws.onclose = (event) => {
@@ -377,8 +317,7 @@ export default function CommsProvider({ children }: CommsProviderProps) {
         }
         setConnected(false);
         setConnectionState("disconnected");
-        addLog("state", `Disconnected (${event.code})`);
-        console.log("[comms] stage: disconnected", event.code, event.reason);
+        console.log("[comms] disconnected", event.code);
 
         if (stoppedRef.current) return;
         if (reconnectTimerRef.current) {
@@ -388,7 +327,6 @@ export default function CommsProvider({ children }: CommsProviderProps) {
         setReconnectAttempt((prev) => {
           const next = prev + 1;
           const delayMs = Math.min(5000, 1000 * next);
-          addLog("state", `Retry in ${delayMs}ms`);
           reconnectTimerRef.current = setTimeout(() => connect(true), delayMs);
           return next;
         });
@@ -420,10 +358,6 @@ export default function CommsProvider({ children }: CommsProviderProps) {
       pauseSimulation,
       resumeSimulation,
       restartSimulation,
-      lastRead,
-      lastWrite,
-      lastAgentCoords,
-      logs,
     }),
     [
       connected,
@@ -435,10 +369,6 @@ export default function CommsProvider({ children }: CommsProviderProps) {
       pauseSimulation,
       resumeSimulation,
       restartSimulation,
-      lastRead,
-      lastWrite,
-      lastAgentCoords,
-      logs,
     ],
   );
 
