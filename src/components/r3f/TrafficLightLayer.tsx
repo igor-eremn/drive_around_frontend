@@ -1,31 +1,34 @@
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
+import { Object3D, type InstancedMesh } from "three";
 import * as THREE from "three";
 import { useAppStore } from "../../store/useAppStore";
-import type { LightGreen, TileDir } from "../../store/grid";
+import type { TileDir } from "../../store/grid";
 import { gridToWorldPosition } from "./mapGeometry";
 
-// ─── Shared geometry / materials ─────────────────────────────────────────────
+// All traffic lights are drawn with four InstancedMeshes (pole, head, red
+// lamp, green lamp); lamp on/off state is per-instance color, so a whole
+// city of lights costs four draw calls.
 
 const poleGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.7, 8);
+poleGeo.translate(0, 0.35, 0);
 const headGeo = new THREE.BoxGeometry(0.13, 0.34, 0.13);
+headGeo.translate(0, 0.8, 0);
 // Lamp radius exceeds the head half-width so the sphere pokes out on all
 // sides and reads from any camera angle.
-const lampGeo = new THREE.SphereGeometry(0.085, 12, 12);
+const redLampGeo = new THREE.SphereGeometry(0.085, 10, 10);
+redLampGeo.translate(0, 0.89, 0);
+const greenLampGeo = new THREE.SphereGeometry(0.085, 10, 10);
+greenLampGeo.translate(0, 0.71, 0);
 
-const poleMat = new THREE.MeshStandardMaterial({ color: "#3f3f46", roughness: 0.8 });
-const headMat = new THREE.MeshStandardMaterial({ color: "#26262b", roughness: 0.8 });
-const redOnMat = new THREE.MeshStandardMaterial({
-  color: "#f87171",
-  emissive: "#dc2626",
-  emissiveIntensity: 1.3,
-});
-const redOffMat = new THREE.MeshStandardMaterial({ color: "#3f1515", roughness: 0.6 });
-const greenOnMat = new THREE.MeshStandardMaterial({
-  color: "#4ade80",
-  emissive: "#16a34a",
-  emissiveIntensity: 1.3,
-});
-const greenOffMat = new THREE.MeshStandardMaterial({ color: "#0e2d1a", roughness: 0.6 });
+const poleMat = new THREE.MeshLambertMaterial({ color: "#3f3f46" });
+const headMat = new THREE.MeshLambertMaterial({ color: "#26262b" });
+// Lamp color comes entirely from instanceColor.
+const lampMat = new THREE.MeshBasicMaterial({ color: "#ffffff" });
+
+const RED_ON = new THREE.Color("#ff5a52");
+const RED_OFF = new THREE.Color("#401512");
+const GREEN_ON = new THREE.Color("#3ee87d");
+const GREEN_OFF = new THREE.Color("#0d2b18");
 
 // Pole position per arm, in fractional tile offsets from the box origin —
 // each pole stands on the corner to its approaching driver's right.
@@ -40,57 +43,32 @@ function armAxis(arm: TileDir): "EW" | "NS" {
   return arm === "E" || arm === "W" ? "EW" : "NS";
 }
 
-// ─── Components ──────────────────────────────────────────────────────────────
-
-function LightPole({
-  position,
-  isGreen,
-}: {
-  position: [number, number, number];
-  isGreen: boolean;
-}) {
-  return (
-    <group position={position}>
-      <mesh geometry={poleGeo} material={poleMat} position={[0, 0.35, 0]} />
-      <mesh geometry={headGeo} material={headMat} position={[0, 0.8, 0]} />
-      <mesh
-        geometry={lampGeo}
-        material={isGreen ? redOffMat : redOnMat}
-        position={[0, 0.89, 0]}
-      />
-      <mesh
-        geometry={lampGeo}
-        material={isGreen ? greenOnMat : greenOffMat}
-        position={[0, 0.71, 0]}
-      />
-    </group>
-  );
-}
-
 type PoleSpec = {
-  key: string;
   position: [number, number, number];
   axis: "EW" | "NS";
-  lightId: number;
+  lightIndex: number; // index into the lights array
 };
 
 export default function TrafficLightLayer() {
   const grid = useAppStore((state) => state.grid);
   const lights = useAppStore((state) => state.lights);
 
-  // Pole placement only depends on the grid and light geometry (x, y, arms),
-  // which never change after init — keyed on ids so state updates don't
-  // recompute positions.
-  const lightIdsKey = lights.map((l) => `${l.id}:${l.arms.join("")}`).join("|");
+  const poleRef = useRef<InstancedMesh>(null);
+  const headRef = useRef<InstancedMesh>(null);
+  const redRef = useRef<InstancedMesh>(null);
+  const greenRef = useRef<InstancedMesh>(null);
+
+  // Pole placement depends only on light geometry (id, box origin, arms),
+  // which never changes after init.
+  const layoutKey = lights.map((l) => `${l.id}:${l.arms.join("")}`).join("|");
   const poles = useMemo<PoleSpec[]>(() => {
     if (!grid) return [];
     const specs: PoleSpec[] = [];
-    for (const light of lights) {
+    lights.forEach((light, lightIndex) => {
       for (const arm of light.arms) {
         const offset = ARM_POLE_OFFSET[arm];
         if (!offset) continue;
         specs.push({
-          key: `${light.id}-${arm}`,
           position: gridToWorldPosition(
             grid,
             light.x + offset[0],
@@ -99,29 +77,72 @@ export default function TrafficLightLayer() {
             0,
           ),
           axis: armAxis(arm),
-          lightId: light.id,
+          lightIndex,
         });
       }
-    }
+    });
     return specs;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [grid, lightIdsKey]);
+  }, [grid, layoutKey]);
+
+  // Static matrices, set once per layout.
+  useLayoutEffect(() => {
+    const temp = new Object3D();
+    for (const mesh of [poleRef.current, headRef.current, redRef.current, greenRef.current]) {
+      if (!mesh) return;
+      for (let i = 0; i < poles.length; i += 1) {
+        const [x, y, z] = poles[i].position;
+        temp.position.set(x, y, z);
+        temp.updateMatrix();
+        mesh.setMatrixAt(i, temp.matrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  }, [poles]);
+
+  // Lamp colors track the light phase.
+  useLayoutEffect(() => {
+    const red = redRef.current;
+    const green = greenRef.current;
+    if (!red || !green) return;
+    for (let i = 0; i < poles.length; i += 1) {
+      const isGreen = lights[poles[i].lightIndex]?.green === poles[i].axis;
+      red.setColorAt(i, isGreen ? RED_OFF : RED_ON);
+      green.setColorAt(i, isGreen ? GREEN_ON : GREEN_OFF);
+    }
+    if (red.instanceColor) red.instanceColor.needsUpdate = true;
+    if (green.instanceColor) green.instanceColor.needsUpdate = true;
+  }, [poles, lights]);
 
   if (!grid || poles.length === 0) return null;
 
-  const greenById = new Map<number, LightGreen>(
-    lights.map((l) => [l.id, l.green]),
-  );
-
+  const count = poles.length;
   return (
-    <>
-      {poles.map((pole) => (
-        <LightPole
-          key={pole.key}
-          position={pole.position}
-          isGreen={greenById.get(pole.lightId) === pole.axis}
-        />
-      ))}
-    </>
+    <group>
+      <instancedMesh
+        key={`pole-${count}`}
+        ref={poleRef}
+        args={[poleGeo, poleMat, count]}
+        frustumCulled={false}
+      />
+      <instancedMesh
+        key={`head-${count}`}
+        ref={headRef}
+        args={[headGeo, headMat, count]}
+        frustumCulled={false}
+      />
+      <instancedMesh
+        key={`red-${count}`}
+        ref={redRef}
+        args={[redLampGeo, lampMat, count]}
+        frustumCulled={false}
+      />
+      <instancedMesh
+        key={`green-${count}`}
+        ref={greenRef}
+        args={[greenLampGeo, lampMat, count]}
+        frustumCulled={false}
+      />
+    </group>
   );
 }

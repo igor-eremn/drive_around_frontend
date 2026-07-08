@@ -1,5 +1,7 @@
 import { create } from "zustand";
-import type { Grid, LightState } from "./grid";
+import type { Building, Grid, LightState } from "./grid";
+
+export type CameraMode = "free" | "top" | "dynamic";
 
 export type Agent = {
   id: string;
@@ -12,11 +14,17 @@ type AppState = {
   grid: Grid | null;
   agents: Agent[];
   lights: LightState[];
+  buildings: Building[];
+  selectedAgentId: string | null;
+  cameraMode: CameraMode;
   setGrid: (grid: Grid) => void;
   setAgents: (agents: Agent[]) => void;
   applyAgentsUpdate: (agents: Agent[]) => void;
   moveAgent: (id: string, x: number, y: number) => void;
   setLights: (lights: LightState[]) => void;
+  setBuildings: (buildings: Building[]) => void;
+  setSelectedAgent: (id: string | null) => void;
+  setCameraMode: (mode: CameraMode) => void;
 };
 
 function headingFromDelta(
@@ -32,8 +40,14 @@ export const useAppStore = create<AppState>((set) => ({
   grid: null,
   agents: [],
   lights: [],
+  buildings: [],
+  selectedAgentId: null,
+  cameraMode: "free",
   setGrid: (grid) => set({ grid }),
   setLights: (lights) => set({ lights }),
+  setBuildings: (buildings) => set({ buildings }),
+  setSelectedAgent: (id) => set({ selectedAgentId: id }),
+  setCameraMode: (mode) => set({ cameraMode: mode }),
   setAgents: (agents) => set({ agents }),
   applyAgentsUpdate: (incoming) =>
     set((state) => {

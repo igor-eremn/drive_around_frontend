@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CommsContext, type CommsLogEntry } from "./CommsContext";
-import type { Grid, LightState, Tile, TileDir, TileType } from "../store/grid";
+import type { Building, Grid, LightState, Tile, TileDir, TileType } from "../store/grid";
 import type { Agent } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 
@@ -139,6 +139,35 @@ function parseLightsPayload(value: unknown): LightState[] | null {
   return lights;
 }
 
+function parseBuildingsPayload(value: unknown): Building[] | null {
+  if (!Array.isArray(value)) return null;
+
+  const buildings: Building[] = [];
+  for (const item of value) {
+    if (typeof item !== "object" || item === null) return null;
+    const c = item as Record<string, unknown>;
+    if (
+      typeof c.x !== "number" ||
+      typeof c.y !== "number" ||
+      typeof c.w !== "number" ||
+      typeof c.d !== "number" ||
+      typeof c.floors !== "number" ||
+      typeof c.kind !== "number"
+    ) {
+      return null;
+    }
+    buildings.push({
+      x: c.x,
+      y: c.y,
+      w: c.w,
+      d: c.d,
+      floors: c.floors,
+      kind: c.kind,
+    });
+  }
+  return buildings;
+}
+
 type CommsProviderProps = {
   children: ReactNode;
 };
@@ -151,6 +180,7 @@ export default function CommsProvider({ children }: CommsProviderProps) {
   const setAgents = useAppStore((state) => state.setAgents);
   const applyAgentsUpdate = useAppStore((state) => state.applyAgentsUpdate);
   const setLights = useAppStore((state) => state.setLights);
+  const setBuildings = useAppStore((state) => state.setBuildings);
   const [connected, setConnected] = useState(false);
   const [connectionState, setConnectionState] = useState<
     "connecting" | "connected" | "disconnected" | "reconnecting"
@@ -294,6 +324,17 @@ export default function CommsProvider({ children }: CommsProviderProps) {
           return;
         }
 
+        if (envelope.type === "buildings.init") {
+          const buildings = parseBuildingsPayload(envelope.data);
+          if (!buildings) {
+            addLog("read", "buildings.init invalid payload");
+            return;
+          }
+          setBuildings(buildings);
+          addLog("state", `buildings saved count=${buildings.length}`);
+          return;
+        }
+
         if (envelope.type === "lights.init" || envelope.type === "lights.update") {
           const lights = parseLightsPayload(envelope.data);
           if (!lights) {
@@ -317,15 +358,9 @@ export default function CommsProvider({ children }: CommsProviderProps) {
           } else {
             applyAgentsUpdate(agents);
           }
-          const coordsText =
-            agents.length === 0
-              ? "-"
-              : agents
-                  .map((agent) => `${agent.id}: (${agent.x},${agent.y})`)
-                  .join(" | ");
-          setLastAgentCoords(coordsText);
-          addLog("state", `${envelope.type} saved count=${agents.length}`);
-          console.log("[comms] stage: agents received", coordsText, agents);
+          // With hundreds of agents a full coord dump is too expensive to
+          // build every tick — keep a cheap summary instead.
+          setLastAgentCoords(`${agents.length} agents`);
         }
       };
 
@@ -372,7 +407,7 @@ export default function CommsProvider({ children }: CommsProviderProps) {
         wsRef.current.close();
       }
     };
-  }, [applyAgentsUpdate, setAgents, setGrid, setLights]);
+  }, [applyAgentsUpdate, setAgents, setGrid, setLights, setBuildings]);
 
   const value = useMemo(
     () => ({

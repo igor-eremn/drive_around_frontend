@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
-import type { Group } from "three";
+import type { InstancedMesh, Mesh } from "three";
 import { useAppStore } from "../../store/useAppStore";
 import type { TileDir } from "../../store/grid";
 import { TILE_SIZE, gridToWorldPosition } from "./mapGeometry";
+import { agentVisuals } from "./agentVisuals";
 
 // ─── Tuning ──────────────────────────────────────────────────────────────────
 
@@ -26,7 +27,6 @@ const MAX_QUEUED_POINTS = 10;
 // ─── Heading helpers ─────────────────────────────────────────────────────────
 
 // Angle convention: rotation.y = 0 faces North (-Z).
-//   N=0, NE=-π/4, E=-π/2, SE=-3π/4, S=±π, SW=+3π/4, W=+π/2, NW=+π/4
 const DIR_CLOCKWISE: TileDir[] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const STEP_ANGLE = -Math.PI / 4;
 
@@ -145,23 +145,23 @@ function pathLength(pts: THREE.Vector3[]): number {
   return total;
 }
 
-// ─── Car model ───────────────────────────────────────────────────────────────
+// ─── Car parts (instanced) ───────────────────────────────────────────────────
 //
-// Low-poly car built from shared geometries/materials. Forward is -Z so that
+// All cars are drawn with one InstancedMesh per part. Forward is -Z so that
 // rotation.y = 0 faces North, matching the heading convention above.
 
 const CAR_COLORS = [
-  "#e11d48", // red
-  "#2563eb", // blue
-  "#f59e0b", // amber
-  "#059669", // green
-  "#7c3aed", // violet
-  "#0891b2", // cyan
-  "#db2777", // pink
-  "#e2e8f0", // white
-];
+  "#e11d48",
+  "#2563eb",
+  "#f59e0b",
+  "#059669",
+  "#7c3aed",
+  "#0891b2",
+  "#db2777",
+  "#e2e8f0",
+].map((c) => new THREE.Color(c));
 
-function colorForId(id: string): string {
+function colorForId(id: string): THREE.Color {
   let hash = 0;
   for (let i = 0; i < id.length; i += 1) {
     hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
@@ -175,157 +175,50 @@ const wheelGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.055, 10);
 wheelGeo.rotateZ(Math.PI / 2);
 const lightGeo = new THREE.BoxGeometry(0.065, 0.03, 0.02);
 
-const wheelMat = new THREE.MeshStandardMaterial({ color: "#1c1c1f", roughness: 0.9 });
-const glassMat = new THREE.MeshStandardMaterial({
-  color: "#26364a",
-  roughness: 0.25,
-  metalness: 0.4,
-});
-const headlightMat = new THREE.MeshStandardMaterial({
-  color: "#fff7cc",
-  emissive: "#f5d76e",
-  emissiveIntensity: 0.7,
-});
-const taillightMat = new THREE.MeshStandardMaterial({
-  color: "#7f1d1d",
-  emissive: "#dc2626",
-  emissiveIntensity: 0.5,
-});
+// Body color comes from instanceColor; the material color stays white.
+const bodyMat = new THREE.MeshLambertMaterial({ color: "#ffffff" });
+const wheelMat = new THREE.MeshLambertMaterial({ color: "#1c1c1f" });
+const glassMat = new THREE.MeshLambertMaterial({ color: "#26364a" });
+const headlightMat = new THREE.MeshBasicMaterial({ color: "#ffedb0" });
+const taillightMat = new THREE.MeshBasicMaterial({ color: "#e33030" });
 
-const bodyMats = new Map<string, THREE.MeshStandardMaterial>();
-function bodyMatFor(color: string): THREE.MeshStandardMaterial {
-  let mat = bodyMats.get(color);
-  if (!mat) {
-    mat = new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.15 });
-    bodyMats.set(color, mat);
-  }
-  return mat;
+function offsetMatrix(x: number, y: number, z: number): THREE.Matrix4 {
+  return new THREE.Matrix4().makeTranslation(x, y, z);
 }
 
-function CarModel({ color }: { color: string }) {
-  const bodyMat = bodyMatFor(color);
-  return (
-    <group>
-      <mesh geometry={bodyGeo} material={bodyMat} position={[0, 0.115, 0]} />
-      <mesh geometry={cabinGeo} material={glassMat} position={[0, 0.21, 0.05]} />
-      <mesh geometry={wheelGeo} material={wheelMat} position={[-0.17, 0.065, -0.19]} />
-      <mesh geometry={wheelGeo} material={wheelMat} position={[0.17, 0.065, -0.19]} />
-      <mesh geometry={wheelGeo} material={wheelMat} position={[-0.17, 0.065, 0.19]} />
-      <mesh geometry={wheelGeo} material={wheelMat} position={[0.17, 0.065, 0.19]} />
-      <mesh geometry={lightGeo} material={headlightMat} position={[-0.1, 0.12, -0.325]} />
-      <mesh geometry={lightGeo} material={headlightMat} position={[0.1, 0.12, -0.325]} />
-      <mesh geometry={lightGeo} material={taillightMat} position={[-0.1, 0.12, 0.325]} />
-      <mesh geometry={lightGeo} material={taillightMat} position={[0.1, 0.12, 0.325]} />
-    </group>
-  );
-}
+const BODY_LOCAL = offsetMatrix(0, 0.115, 0);
+const CABIN_LOCAL = offsetMatrix(0, 0.21, 0.05);
+const WHEEL_LOCALS = [
+  offsetMatrix(-0.17, 0.065, -0.19),
+  offsetMatrix(0.17, 0.065, -0.19),
+  offsetMatrix(-0.17, 0.065, 0.19),
+  offsetMatrix(0.17, 0.065, 0.19),
+];
+const HEADLIGHT_LOCALS = [offsetMatrix(-0.1, 0.12, -0.325), offsetMatrix(0.1, 0.12, -0.325)];
+const TAILLIGHT_LOCALS = [offsetMatrix(-0.1, 0.12, 0.325), offsetMatrix(0.1, 0.12, 0.325)];
 
-// ─── AgentMesh ───────────────────────────────────────────────────────────────
+const selectionRingGeo = new THREE.RingGeometry(0.45, 0.58, 32);
+selectionRingGeo.rotateX(-Math.PI / 2);
+const selectionRingMat = new THREE.MeshBasicMaterial({
+  color: "#facc15",
+  transparent: true,
+  opacity: 0.9,
+  depthWrite: false,
+});
+
+// ─── AgentLayer ──────────────────────────────────────────────────────────────
 
 type PathState = {
   pts: THREE.Vector3[];
-  s: number; // distance travelled along the polyline from pts[0]
+  s: number;
   heading: number;
-  initialized: boolean;
 };
 
-type AgentMeshProps = {
-  id: string;
-  target: [number, number, number];
-  tickRateHz: number;
-  spawnAngle: number;
-};
-
-function AgentMesh({ id, target, tickRateHz, spawnAngle }: AgentMeshProps) {
-  const groupRef = useRef<Group>(null);
-  const spawnAngleRef = useRef(spawnAngle);
-
-  useEffect(() => {
-    spawnAngleRef.current = spawnAngle;
-  }, [spawnAngle]);
-
-  const pathRef = useRef<PathState>({
-    pts: [],
-    s: 0,
-    heading: spawnAngle,
-    initialized: false,
-  });
-
-  useEffect(() => {
-    const state = pathRef.current;
-    const group = groupRef.current;
-    const next = new THREE.Vector3(target[0], target[1], target[2]);
-
-    const resetTo = (point: THREE.Vector3) => {
-      state.pts = [point];
-      state.s = 0;
-      state.heading = spawnAngleRef.current;
-      state.initialized = true;
-      if (group) {
-        group.position.copy(point);
-        group.rotation.y = state.heading;
-      }
-    };
-
-    if (!state.initialized || state.pts.length === 0) {
-      resetTo(next);
-      return;
-    }
-
-    const last = state.pts[state.pts.length - 1];
-    const dist = last.distanceTo(next);
-    if (dist < 1e-4) return;
-
-    // Restart / teleport, or a hopelessly backed-up queue: snap.
-    if (dist > TILE_SIZE * MAX_SMOOTH_STEP_TILES || state.pts.length >= MAX_QUEUED_POINTS) {
-      resetTo(next);
-      return;
-    }
-
-    state.pts.push(next);
-  }, [target]);
-
-  useFrame((_, delta) => {
-    const group = groupRef.current;
-    const state = pathRef.current;
-    if (!group || !state.initialized || state.pts.length < 2) return;
-
-    const total = pathLength(state.pts);
-    const remaining = total - state.s;
-
-    if (remaining > 1e-4) {
-      const safeRate = tickRateHz > 0 ? tickRateHz : 1;
-      const factor = Math.min(
-        MAX_SPEED_FACTOR,
-        Math.max(MIN_SPEED_FACTOR, remaining / TILE_SIZE),
-      );
-      state.s = Math.min(total, state.s + TILE_SIZE * safeRate * factor * delta);
-    }
-
-    samplePath(state.pts, state.s, _pos, _tan);
-    group.position.copy(_pos);
-    if (_tan.lengthSq() > 1e-6) {
-      state.heading = headingFromTangent(_tan);
-    }
-    group.rotation.y = state.heading;
-
-    // Drop waypoints we are safely past (keeping the corner blend intact).
-    while (state.pts.length > 2) {
-      const firstSeg = state.pts[0].distanceTo(state.pts[1]);
-      if (state.s <= firstSeg + CORNER_RADIUS) break;
-      state.pts.shift();
-      state.s -= firstSeg;
-    }
-  });
-
-  return (
-    <group ref={groupRef} name={id} rotation={[0, spawnAngle, 0]}>
-      <CarModel color={colorForId(id)} />
-    </group>
-  );
-}
-
-// ─── AgentLayer ──────────────────────────────────────────────────────────────
+const UP = new THREE.Vector3(0, 1, 0);
+const ONE = new THREE.Vector3(1, 1, 1);
+const _quat = new THREE.Quaternion();
+const _base = new THREE.Matrix4();
+const _part = new THREE.Matrix4();
 
 type AgentLayerProps = {
   tickRateHz: number;
@@ -334,10 +227,26 @@ type AgentLayerProps = {
 export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
   const grid = useAppStore((state) => state.grid);
   const agents = useAppStore((state) => state.agents);
+  const selectedAgentId = useAppStore((state) => state.selectedAgentId);
+  const setSelectedAgent = useAppStore((state) => state.setSelectedAgent);
+
+  const bodyRef = useRef<InstancedMesh>(null);
+  const cabinRef = useRef<InstancedMesh>(null);
+  const wheelsRef = useRef<InstancedMesh>(null);
+  const headRef = useRef<InstancedMesh>(null);
+  const tailRef = useRef<InstancedMesh>(null);
+  const ringRef = useRef<Mesh>(null);
+
+  const statesRef = useRef<Map<string, PathState>>(new Map());
+  const orderRef = useRef<string[]>([]);
+
+  const tickRateRef = useRef(tickRateHz);
+  useEffect(() => {
+    tickRateRef.current = tickRateHz;
+  }, [tickRateHz]);
 
   const worldAgents = useMemo(() => {
     if (!grid) return [];
-
     return agents
       .filter(
         (agent) =>
@@ -356,19 +265,197 @@ export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
       });
   }, [agents, grid]);
 
-  if (!grid) return null;
+  // ── Feed backend targets into per-agent waypoint queues ──
+  useEffect(() => {
+    const states = statesRef.current;
+    const ids: string[] = [];
+
+    for (const agent of worldAgents) {
+      ids.push(agent.id);
+      const next = new THREE.Vector3(agent.world[0], agent.world[1], agent.world[2]);
+      const state = states.get(agent.id);
+
+      if (!state) {
+        states.set(agent.id, { pts: [next], s: 0, heading: agent.spawnAngle });
+        continue;
+      }
+
+      const last = state.pts[state.pts.length - 1];
+      const dist = last.distanceTo(next);
+      if (dist < 1e-4) continue;
+
+      if (dist > TILE_SIZE * MAX_SMOOTH_STEP_TILES || state.pts.length >= MAX_QUEUED_POINTS) {
+        // Restart / teleport, or a hopelessly backed-up queue: snap.
+        state.pts = [next];
+        state.s = 0;
+        state.heading = agent.spawnAngle;
+        continue;
+      }
+
+      state.pts.push(next);
+    }
+
+    orderRef.current = ids;
+
+    // Drop state for despawned agents.
+    const alive = new Set(ids);
+    for (const key of states.keys()) {
+      if (!alive.has(key)) {
+        states.delete(key);
+        agentVisuals.delete(key);
+      }
+    }
+  }, [worldAgents]);
+
+  // ── Per-agent body colors ──
+  const count = worldAgents.length;
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    for (let i = 0; i < orderRef.current.length; i += 1) {
+      body.setColorAt(i, colorForId(orderRef.current[i]));
+    }
+    if (body.instanceColor) body.instanceColor.needsUpdate = true;
+  }, [count]);
+
+  // ── Frame loop: advance paths, write instance matrices ──
+  useFrame((_, delta) => {
+    const body = bodyRef.current;
+    const cabin = cabinRef.current;
+    const wheels = wheelsRef.current;
+    const head = headRef.current;
+    const tail = tailRef.current;
+    if (!body || !cabin || !wheels || !head || !tail) return;
+
+    const states = statesRef.current;
+    const order = orderRef.current;
+    const rate = tickRateRef.current > 0 ? tickRateRef.current : 1;
+
+    for (let i = 0; i < order.length; i += 1) {
+      const state = states.get(order[i]);
+      if (!state) continue;
+
+      if (state.pts.length >= 2) {
+        const total = pathLength(state.pts);
+        const remaining = total - state.s;
+        if (remaining > 1e-4) {
+          const factor = Math.min(
+            MAX_SPEED_FACTOR,
+            Math.max(MIN_SPEED_FACTOR, remaining / TILE_SIZE),
+          );
+          state.s = Math.min(total, state.s + TILE_SIZE * rate * factor * delta);
+        }
+        samplePath(state.pts, state.s, _pos, _tan);
+        if (_tan.lengthSq() > 1e-6) {
+          state.heading = headingFromTangent(_tan);
+        }
+        // Drop waypoints we are safely past (keeping the corner blend intact).
+        while (state.pts.length > 2) {
+          const firstSeg = state.pts[0].distanceTo(state.pts[1]);
+          if (state.s <= firstSeg + CORNER_RADIUS) break;
+          state.pts.shift();
+          state.s -= firstSeg;
+        }
+      } else {
+        _pos.copy(state.pts[0]);
+      }
+
+      // Publish for the follow camera.
+      let visual = agentVisuals.get(order[i]);
+      if (!visual) {
+        visual = { pos: new THREE.Vector3(), heading: 0 };
+        agentVisuals.set(order[i], visual);
+      }
+      visual.pos.copy(_pos);
+      visual.heading = state.heading;
+
+      _quat.setFromAxisAngle(UP, state.heading);
+      _base.compose(_pos, _quat, ONE);
+
+      _part.multiplyMatrices(_base, BODY_LOCAL);
+      body.setMatrixAt(i, _part);
+      _part.multiplyMatrices(_base, CABIN_LOCAL);
+      cabin.setMatrixAt(i, _part);
+      for (let w = 0; w < 4; w += 1) {
+        _part.multiplyMatrices(_base, WHEEL_LOCALS[w]);
+        wheels.setMatrixAt(i * 4 + w, _part);
+      }
+      for (let l = 0; l < 2; l += 1) {
+        _part.multiplyMatrices(_base, HEADLIGHT_LOCALS[l]);
+        head.setMatrixAt(i * 2 + l, _part);
+        _part.multiplyMatrices(_base, TAILLIGHT_LOCALS[l]);
+        tail.setMatrixAt(i * 2 + l, _part);
+      }
+    }
+
+    body.instanceMatrix.needsUpdate = true;
+    cabin.instanceMatrix.needsUpdate = true;
+    wheels.instanceMatrix.needsUpdate = true;
+    head.instanceMatrix.needsUpdate = true;
+    tail.instanceMatrix.needsUpdate = true;
+
+    // Selection ring follows the selected car.
+    const ring = ringRef.current;
+    if (ring) {
+      const selected = useAppStore.getState().selectedAgentId;
+      const visual = selected ? agentVisuals.get(selected) : undefined;
+      ring.visible = !!visual;
+      if (visual) {
+        ring.position.set(visual.pos.x, visual.pos.y + 0.02, visual.pos.z);
+      }
+    }
+  });
+
+  const handleClick = (event: ThreeEvent<MouseEvent>) => {
+    event.stopPropagation();
+    if (event.instanceId === undefined) return;
+    const id = orderRef.current[event.instanceId];
+    if (id) setSelectedAgent(id);
+  };
+
+  if (!grid || count === 0) return null;
 
   return (
-    <>
-      {worldAgents.map((agent) => (
-        <AgentMesh
-          key={agent.id}
-          id={agent.id}
-          target={agent.world}
-          tickRateHz={tickRateHz}
-          spawnAngle={agent.spawnAngle}
-        />
-      ))}
-    </>
+    <group>
+      <instancedMesh
+        key={`body-${count}`}
+        ref={bodyRef}
+        args={[bodyGeo, bodyMat, count]}
+        frustumCulled={false}
+        onClick={handleClick}
+        onPointerOver={() => (document.body.style.cursor = "pointer")}
+        onPointerOut={() => (document.body.style.cursor = "auto")}
+      />
+      <instancedMesh
+        key={`cabin-${count}`}
+        ref={cabinRef}
+        args={[cabinGeo, glassMat, count]}
+        frustumCulled={false}
+      />
+      <instancedMesh
+        key={`wheels-${count}`}
+        ref={wheelsRef}
+        args={[wheelGeo, wheelMat, count * 4]}
+        frustumCulled={false}
+      />
+      <instancedMesh
+        key={`head-${count}`}
+        ref={headRef}
+        args={[lightGeo, headlightMat, count * 2]}
+        frustumCulled={false}
+      />
+      <instancedMesh
+        key={`tail-${count}`}
+        ref={tailRef}
+        args={[lightGeo, taillightMat, count * 2]}
+        frustumCulled={false}
+      />
+      <mesh
+        ref={ringRef}
+        geometry={selectionRingGeo}
+        material={selectionRingMat}
+        visible={!!selectedAgentId}
+      />
+    </group>
   );
 }

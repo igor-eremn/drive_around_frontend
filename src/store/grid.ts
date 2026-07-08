@@ -12,6 +12,15 @@ export type Grid = {
   tiles: Tile[][];
 };
 
+export type Building = {
+  x: number;
+  y: number;
+  w: number; // footprint width in tiles
+  d: number; // footprint depth in tiles
+  floors: number;
+  kind: number; // facade style index
+};
+
 export type LightGreen = "EW" | "NS" | "none";
 
 export type LightState = {

@@ -9,6 +9,8 @@ type ControlsPanelProps = {
   onPause: () => void;
   onResume: () => void;
   onRestart: () => void;
+  connectionState: string;
+  connected: boolean;
 };
 
 export default function ControlsPanel({
@@ -20,6 +22,8 @@ export default function ControlsPanel({
   onPause,
   onResume,
   onRestart,
+  connectionState,
+  connected,
 }: ControlsPanelProps) {
   const [localRate, setLocalRate] = useState(tickRateHz);
 
@@ -51,6 +55,15 @@ export default function ControlsPanel({
           >
             Close
           </button>
+        </div>
+
+        <div className="mt-4 rounded-md bg-slate-100 p-3 text-sm text-slate-700">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold">Socket</span>
+            <span className={connected ? "text-emerald-700" : "text-rose-700"}>
+              {connectionState}
+            </span>
+          </div>
         </div>
 
         <div className="mt-4 rounded-md bg-slate-100 p-3 text-sm text-slate-700">

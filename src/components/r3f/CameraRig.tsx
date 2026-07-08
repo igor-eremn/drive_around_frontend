@@ -4,18 +4,32 @@ import { MapControls } from "@react-three/drei";
 import type { MapControls as MapControlsImpl } from "three-stdlib";
 import * as THREE from "three";
 import { useAppStore } from "../../store/useAppStore";
+import { agentVisuals } from "./agentVisuals";
 
-// City-builder style camera:
+// Camera system.
+//
+// Free mode (city-builder style):
 //   trackpad: one-finger drag pans the map, two-finger scroll / pinch zooms,
 //   two-finger (right-button) drag orbits
 //   keyboard: WASD / arrows pan, Q/E rotate, R/F zoom
-// The view is clamped to the map and can't dip below the horizon.
+//
+// Follow modes (active when a car is selected in the agent panel):
+//   top     — locked straight above the car, looking down
+//   dynamic — third-person chase cam glued to the car's tail
+//   R/F adjusts the follow distance. Switching back to free keeps the view
+//   centered on the car.
 
 const MIN_DIST = 5;
-const MAX_DIST = 85;
+const MAX_DIST = 240;
 const KEY_PAN_SPEED = 0.9; // fraction of camera distance per second
 const KEY_ROTATE_SPEED = 1.6; // radians per second
 const KEY_ZOOM_SPEED = 1.2; // distance factor per second
+
+const TOP_HEIGHT = 12;
+const CHASE_BACK = 4.2;
+const CHASE_UP = 2.1;
+const CHASE_LOOK_AHEAD = 2.4;
+const FOLLOW_SMOOTH = 4.5; // exponential smoothing rate
 
 const PAN_KEYS: Record<string, [number, number]> = {
   KeyW: [0, -1],
@@ -32,12 +46,25 @@ const _forward = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _move = new THREE.Vector3();
 const _offset = new THREE.Vector3();
+const _desired = new THREE.Vector3();
+const _lookGoal = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
 export default function CameraRig() {
   const controlsRef = useRef<MapControlsImpl>(null);
   const grid = useAppStore((state) => state.grid);
+  const cameraMode = useAppStore((state) => state.cameraMode);
+  const selectedAgentId = useAppStore((state) => state.selectedAgentId);
   const keysRef = useRef<Set<string>>(new Set());
+
+  // Where the free camera should focus when returning from a follow mode.
+  const freeTargetRef = useRef<[number, number, number]>([0, 1, 0]);
+  // Smoothed look-at point used by the follow modes.
+  const lookRef = useRef(new THREE.Vector3());
+  const followInitRef = useRef(false);
+  const followScaleRef = useRef(1);
+
+  const following = cameraMode !== "free" && selectedAgentId !== null;
 
   useEffect(() => {
     const isTyping = (e: KeyboardEvent) => {
@@ -68,16 +95,82 @@ export default function CameraRig() {
     };
   }, []);
 
+  useEffect(() => {
+    if (following) {
+      followInitRef.current = false;
+      return;
+    }
+    // Back in free mode (or first mount): center the controls on where the
+    // follow camera left off, so the transition is seamless.
+    const controls = controlsRef.current;
+    if (controls) {
+      const [x, y, z] = freeTargetRef.current;
+      controls.target.set(x, y, z);
+      controls.update();
+    }
+  }, [following, cameraMode, selectedAgentId]);
+
   useFrame((state, delta) => {
+    const cam = state.camera;
+    const keys = keysRef.current;
+
+    // ── Follow modes ──
+    if (following) {
+      const visual = selectedAgentId ? agentVisuals.get(selectedAgentId) : undefined;
+      if (visual) {
+        // R/F tunes how far the follow camera sits.
+        if (keys.has("KeyR")) {
+          followScaleRef.current = Math.max(0.5, followScaleRef.current - KEY_ZOOM_SPEED * delta);
+        }
+        if (keys.has("KeyF")) {
+          followScaleRef.current = Math.min(2.5, followScaleRef.current + KEY_ZOOM_SPEED * delta);
+        }
+        const scale = followScaleRef.current;
+
+        if (cameraMode === "top") {
+          // Tiny Z offset keeps lookAt stable when looking straight down.
+          _desired.set(visual.pos.x, visual.pos.y + TOP_HEIGHT * scale, visual.pos.z + 0.01);
+          _lookGoal.copy(visual.pos);
+        } else {
+          // Chase cam behind the car's tail.
+          const sin = Math.sin(visual.heading);
+          const cos = Math.cos(visual.heading);
+          // Forward for rotation.y = heading is (-sin, 0, -cos).
+          _desired.set(
+            visual.pos.x + sin * CHASE_BACK * scale,
+            visual.pos.y + CHASE_UP * scale,
+            visual.pos.z + cos * CHASE_BACK * scale,
+          );
+          _lookGoal.set(
+            visual.pos.x - sin * CHASE_LOOK_AHEAD,
+            visual.pos.y + 0.5,
+            visual.pos.z - cos * CHASE_LOOK_AHEAD,
+          );
+        }
+
+        if (!followInitRef.current) {
+          followInitRef.current = true;
+          lookRef.current.copy(_lookGoal);
+        }
+
+        const alpha = 1 - Math.exp(-FOLLOW_SMOOTH * delta);
+        cam.position.lerp(_desired, alpha);
+        lookRef.current.lerp(_lookGoal, alpha);
+        cam.lookAt(lookRef.current);
+
+        // Keep the free camera anchored where the car is, for a seamless exit.
+        freeTargetRef.current = [visual.pos.x, visual.pos.y, visual.pos.z];
+      }
+      return;
+    }
+
+    // ── Free mode ──
     const controls = controlsRef.current;
     if (!controls) return;
-
-    const cam = state.camera;
     const target = controls.target;
-    const keys = keysRef.current;
     const dist = cam.position.distanceTo(target);
 
-    // ── Keyboard pan (view-relative, along the ground plane) ──
+    // Keyboard pan (view-relative, along the ground plane)
     let px = 0;
     let pz = 0;
     for (const code of keys) {
@@ -103,7 +196,7 @@ export default function CameraRig() {
       cam.position.add(_move);
     }
 
-    // ── Q/E rotate around the focus point ──
+    // Q/E rotate around the focus point
     let rot = 0;
     if (keys.has("KeyQ")) rot += 1;
     if (keys.has("KeyE")) rot -= 1;
@@ -113,7 +206,7 @@ export default function CameraRig() {
       cam.position.copy(target).add(_offset);
     }
 
-    // ── R/F zoom ──
+    // R/F zoom
     let zoom = 0;
     if (keys.has("KeyR")) zoom -= 1;
     if (keys.has("KeyF")) zoom += 1;
@@ -128,8 +221,8 @@ export default function CameraRig() {
       cam.position.copy(target).add(_offset);
     }
 
-    // ── Keep the focus point over the map ──
-    const half = grid ? Math.max(grid.width, grid.height) / 2 + 6 : 36;
+    // Keep the focus point over the map
+    const half = grid ? Math.max(grid.width, grid.height) / 2 + 6 : 106;
     const clampedX = THREE.MathUtils.clamp(target.x, -half, half);
     const clampedZ = THREE.MathUtils.clamp(target.z, -half, half);
     if (clampedX !== target.x || clampedZ !== target.z) {
@@ -138,7 +231,13 @@ export default function CameraRig() {
       target.x = clampedX;
       target.z = clampedZ;
     }
+
+    freeTargetRef.current = [target.x, target.y, target.z];
   });
+
+  // MapControls is unmounted while following so OrbitControls.update()
+  // doesn't fight the follow camera. On return it re-centers on the car.
+  if (following) return null;
 
   return (
     <MapControls
@@ -151,7 +250,6 @@ export default function CameraRig() {
       maxPolarAngle={Math.PI / 2 - 0.12}
       zoomSpeed={1.1}
       panSpeed={1.1}
-      target={[0, 1, 0]}
     />
   );
 }
