@@ -7,7 +7,6 @@ export type Agent = {
   id: string;
   x: number;
   y: number;
-  heading?: number;
 };
 
 type AppState = {
@@ -27,15 +26,6 @@ type AppState = {
   setCameraMode: (mode: CameraMode) => void;
 };
 
-function headingFromDelta(
-  dx: number,
-  dy: number,
-  fallbackHeading: number | undefined,
-): number | undefined {
-  if (dx === 0 && dy === 0) return fallbackHeading;
-  return Math.atan2(-dx, dy);
-}
-
 export const useAppStore = create<AppState>((set) => ({
   grid: null,
   agents: [],
@@ -49,36 +39,9 @@ export const useAppStore = create<AppState>((set) => ({
   setSelectedAgent: (id) => set({ selectedAgentId: id }),
   setCameraMode: (mode) => set({ cameraMode: mode }),
   setAgents: (agents) => set({ agents }),
-  applyAgentsUpdate: (incoming) =>
-    set((state) => {
-      const incomingById = new Map(incoming.map((agent) => [agent.id, agent]));
-      const nextAgents: Agent[] = [];
-
-      for (const existing of state.agents) {
-        const updated = incomingById.get(existing.id);
-        if (!updated) continue;
-
-        const nextHeading = headingFromDelta(
-          updated.x - existing.x,
-          updated.y - existing.y,
-          existing.heading,
-        );
-
-        nextAgents.push({
-          ...existing,
-          x: updated.x,
-          y: updated.y,
-          heading: nextHeading,
-        });
-        incomingById.delete(existing.id);
-      }
-
-      for (const created of incomingById.values()) {
-        nextAgents.push(created);
-      }
-
-      return { agents: nextAgents };
-    }),
+  // Headings are derived in AgentLayer from the movement path; the parsed
+  // payload can be stored as-is (runs every tick — keep it allocation-free).
+  applyAgentsUpdate: (incoming) => set({ agents: incoming }),
   moveAgent: (id, x, y) =>
     set((state) => ({
       agents: state.agents.map((agent) =>

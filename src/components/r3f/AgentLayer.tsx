@@ -9,9 +9,10 @@ import { agentVisuals } from "./agentVisuals";
 
 // ─── Tuning ──────────────────────────────────────────────────────────────────
 
-// A single backend step moves at most ~1.42 tiles (diagonal lane change);
-// anything farther is a teleport (restart).
-const MAX_SMOOTH_STEP_TILES = 1.75;
+// Fast cars can move 2 tiles per tick on the highway, and a step plus a
+// diagonal lane change spans ~2.41 tiles; anything farther is a teleport
+// (restart).
+const MAX_SMOOTH_STEP_TILES = 2.6;
 
 // How wide the rounded corner is. Must stay <= TILE_SIZE / 2 so the blend
 // zones of two consecutive waypoints never overlap.

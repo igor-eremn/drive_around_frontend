@@ -100,19 +100,23 @@ export default function TrafficLightLayer() {
     }
   }, [poles]);
 
-  // Lamp colors track the light phase.
+  // Lamp colors track the light phase. Keyed on the compact phase signature
+  // so the recolor + GPU re-upload only runs when a phase actually flips
+  // (every ~14 ticks), not on every lights.update message.
+  const phaseKey = lights.map((l) => l.green).join("");
   useLayoutEffect(() => {
     const red = redRef.current;
     const green = greenRef.current;
     if (!red || !green) return;
     for (let i = 0; i < poles.length; i += 1) {
-      const isGreen = lights[poles[i].lightIndex]?.green === poles[i].axis;
+      const light = useAppStore.getState().lights[poles[i].lightIndex];
+      const isGreen = light?.green === poles[i].axis;
       red.setColorAt(i, isGreen ? RED_OFF : RED_ON);
       green.setColorAt(i, isGreen ? GREEN_ON : GREEN_OFF);
     }
     if (red.instanceColor) red.instanceColor.needsUpdate = true;
     if (green.instanceColor) green.instanceColor.needsUpdate = true;
-  }, [poles, lights]);
+  }, [poles, phaseKey]);
 
   if (!grid || poles.length === 0) return null;
 
