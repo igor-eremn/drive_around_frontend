@@ -152,10 +152,12 @@ function pathLength(pts: THREE.Vector3[]): number {
   return total;
 }
 
-// ─── Car parts (instanced) ───────────────────────────────────────────────────
+// ─── Vehicle kinds (instanced) ───────────────────────────────────────────────
 //
-// All cars are drawn with one InstancedMesh per part. Forward is -Z so that
-// rotation.y = 0 faces North, matching the heading convention above.
+// Four vehicle shapes: sedan, SUV, pickup and semi truck. Each kind is a list
+// of parts; every part is one InstancedMesh sized to that kind's population.
+// Forward is -Z so rotation.y = 0 faces North, matching the heading
+// convention above.
 
 const CAR_COLORS = [
   "#e11d48",
@@ -168,41 +170,120 @@ const CAR_COLORS = [
   "#e2e8f0",
 ].map((c) => new THREE.Color(c));
 
-function colorForId(id: string): THREE.Color {
+function idHash(id: string): number {
   let hash = 0;
   for (let i = 0; i < id.length; i += 1) {
     hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
   }
-  return CAR_COLORS[hash % CAR_COLORS.length];
+  return hash;
 }
 
-const bodyGeo = new THREE.BoxGeometry(0.34, 0.11, 0.64);
-const cabinGeo = new THREE.BoxGeometry(0.28, 0.1, 0.3);
-const wheelGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.055, 10);
-wheelGeo.rotateZ(Math.PI / 2);
-const lightGeo = new THREE.BoxGeometry(0.065, 0.03, 0.02);
+function colorForId(id: string): THREE.Color {
+  return CAR_COLORS[idHash(id) % CAR_COLORS.length];
+}
 
-// Body color comes from instanceColor; the material color stays white.
+/** Vehicle kind mix: 40% sedans, 30% SUVs, 20% pickups, 10% semi trucks. */
+function kindForId(id: string): number {
+  const r = (idHash(id) >>> 3) % 10;
+  if (r < 4) return 0;
+  if (r < 7) return 1;
+  if (r < 9) return 2;
+  return 3;
+}
+
+// Tinted parts take the per-agent color via instanceColor (material white).
 const bodyMat = new THREE.MeshLambertMaterial({ color: "#ffffff" });
 const wheelMat = new THREE.MeshLambertMaterial({ color: "#1c1c1f" });
 const glassMat = new THREE.MeshLambertMaterial({ color: "#26364a" });
+const cargoMat = new THREE.MeshLambertMaterial({ color: "#8b9096" });
+const trailerMat = new THREE.MeshLambertMaterial({ color: "#dadde2" });
 const headlightMat = new THREE.MeshBasicMaterial({ color: "#ffedb0" });
 const taillightMat = new THREE.MeshBasicMaterial({ color: "#e33030" });
 
-function offsetMatrix(x: number, y: number, z: number): THREE.Matrix4 {
-  return new THREE.Matrix4().makeTranslation(x, y, z);
+const carWheelGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.055, 10);
+carWheelGeo.rotateZ(Math.PI / 2);
+const suvWheelGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.06, 10);
+suvWheelGeo.rotateZ(Math.PI / 2);
+const truckWheelGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.06, 10);
+truckWheelGeo.rotateZ(Math.PI / 2);
+const lightGeo = new THREE.BoxGeometry(0.065, 0.03, 0.02);
+
+type PartSpec = {
+  geo: THREE.BufferGeometry;
+  mat: THREE.Material;
+  local: THREE.Matrix4;
+  tinted?: boolean;
+};
+
+function part(
+  geo: THREE.BufferGeometry,
+  mat: THREE.Material,
+  x: number,
+  y: number,
+  z: number,
+  tinted = false,
+): PartSpec {
+  return { geo, mat, local: new THREE.Matrix4().makeTranslation(x, y, z), tinted };
 }
 
-const BODY_LOCAL = offsetMatrix(0, 0.115, 0);
-const CABIN_LOCAL = offsetMatrix(0, 0.21, 0.05);
-const WHEEL_LOCALS = [
-  offsetMatrix(-0.17, 0.065, -0.19),
-  offsetMatrix(0.17, 0.065, -0.19),
-  offsetMatrix(-0.17, 0.065, 0.19),
-  offsetMatrix(0.17, 0.065, 0.19),
+function box(w: number, h: number, d: number): THREE.BoxGeometry {
+  return new THREE.BoxGeometry(w, h, d);
+}
+
+function wheels(geo: THREE.BufferGeometry, xs: number, y: number, zs: number[]): PartSpec[] {
+  return zs.flatMap((z) => [part(geo, wheelMat, -xs, y, z), part(geo, wheelMat, xs, y, z)]);
+}
+
+function lightsAt(y: number, zFront: number, zRear: number): PartSpec[] {
+  return [
+    part(lightGeo, headlightMat, -0.1, y, zFront),
+    part(lightGeo, headlightMat, 0.1, y, zFront),
+    part(lightGeo, taillightMat, -0.1, y, zRear),
+    part(lightGeo, taillightMat, 0.1, y, zRear),
+  ];
+}
+
+const sedanParts: PartSpec[] = [
+  part(box(0.34, 0.11, 0.64), bodyMat, 0, 0.115, 0, true),
+  part(box(0.28, 0.1, 0.3), glassMat, 0, 0.21, 0.05),
+  ...wheels(carWheelGeo, 0.17, 0.065, [-0.19, 0.19]),
+  ...lightsAt(0.12, -0.325, 0.325),
 ];
-const HEADLIGHT_LOCALS = [offsetMatrix(-0.1, 0.12, -0.325), offsetMatrix(0.1, 0.12, -0.325)];
-const TAILLIGHT_LOCALS = [offsetMatrix(-0.1, 0.12, 0.325), offsetMatrix(0.1, 0.12, 0.325)];
+
+const suvParts: PartSpec[] = [
+  part(box(0.36, 0.15, 0.6), bodyMat, 0, 0.145, 0, true),
+  part(box(0.32, 0.11, 0.36), glassMat, 0, 0.28, 0.02),
+  ...wheels(suvWheelGeo, 0.185, 0.075, [-0.19, 0.19]),
+  ...lightsAt(0.16, -0.305, 0.305),
+];
+
+const pickupParts: PartSpec[] = [
+  part(box(0.34, 0.1, 0.62), bodyMat, 0, 0.11, 0, true), // chassis
+  part(box(0.3, 0.13, 0.24), bodyMat, 0, 0.22, -0.14, true), // cab
+  part(box(0.26, 0.07, 0.05), glassMat, 0, 0.24, -0.01), // rear window
+  part(box(0.32, 0.09, 0.3), cargoMat, 0, 0.2, 0.15), // bed
+  ...wheels(carWheelGeo, 0.175, 0.065, [-0.2, 0.2]),
+  ...lightsAt(0.13, -0.315, 0.315),
+];
+
+const truckParts: PartSpec[] = [
+  part(box(0.36, 0.2, 0.24), bodyMat, 0, 0.21, -0.34, true), // cab
+  part(box(0.3, 0.08, 0.05), glassMat, 0, 0.29, -0.24), // windshield
+  part(box(0.38, 0.26, 0.56), trailerMat, 0, 0.26, 0.09), // trailer
+  ...wheels(truckWheelGeo, 0.19, 0.07, [-0.34, 0.02, 0.3]),
+  ...lightsAt(0.14, -0.465, 0.375),
+];
+
+const KIND_PARTS: PartSpec[][] = [sedanParts, suvParts, pickupParts, truckParts];
+const KIND_COUNT = KIND_PARTS.length;
+
+function markInstancesDirty(meshGrid: (InstancedMesh | null)[][]) {
+  for (const meshes of meshGrid) {
+    for (const mesh of meshes) {
+      if (mesh) mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+}
 
 const selectionRingGeo = new THREE.RingGeometry(0.45, 0.58, 32);
 selectionRingGeo.rotateX(-Math.PI / 2);
@@ -237,15 +318,17 @@ export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
   const selectedAgentId = useAppStore((state) => state.selectedAgentId);
   const setSelectedAgent = useAppStore((state) => state.setSelectedAgent);
 
-  const bodyRef = useRef<InstancedMesh>(null);
-  const cabinRef = useRef<InstancedMesh>(null);
-  const wheelsRef = useRef<InstancedMesh>(null);
-  const headRef = useRef<InstancedMesh>(null);
-  const tailRef = useRef<InstancedMesh>(null);
+  // meshRefs[kind][partIndex] -> InstancedMesh
+  const meshRefs = useRef<(InstancedMesh | null)[][]>(
+    KIND_PARTS.map((parts) => parts.map(() => null)),
+  );
   const ringRef = useRef<Mesh>(null);
 
   const statesRef = useRef<Map<string, PathState>>(new Map());
   const orderRef = useRef<string[]>([]);
+  // Per-agent slot within its kind's instanced meshes.
+  const slotRef = useRef<Map<string, { kind: number; slot: number }>>(new Map());
+  const kindIdsRef = useRef<string[][]>(KIND_PARTS.map(() => []));
 
   const tickRateRef = useRef(tickRateHz);
   useEffect(() => {
@@ -306,8 +389,20 @@ export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
         continue;
       }
 
+      // If the car has been parked (red light, yield, jam), its last
+      // timestamp is stale — without this bump the new segment would span
+      // the whole idle time and the render position would jump most of a
+      // tile the moment the car resumes (the visible "lag" at
+      // intersections). Restart the clock at the current render time so
+      // the pull-away plays out smoothly instead.
+      const lastIdx = state.times.length - 1;
+      const renderNow = now - INTERP_DELAY_TICKS * interval;
+      if (state.times[lastIdx] < renderNow) {
+        state.times[lastIdx] = renderNow;
+      }
+
       state.pts.push(next);
-      state.times.push(Math.max(now, state.times[state.times.length - 1] + interval));
+      state.times.push(Math.max(now, state.times[lastIdx] + interval));
     }
 
     orderRef.current = ids;
@@ -321,16 +416,34 @@ export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
       }
     }
 
-    // Per-agent body colors (re-applied whenever the id set changes; also
-    // covers the instanced mesh remounting on count changes).
+    // Kind partition + tinted-part colors (re-applied whenever the id set
+    // changes; also covers instanced meshes remounting on count changes).
     const idsKey = ids.join("|");
-    const body = bodyRef.current;
-    if (body && idsKey !== prevIdsKeyRef.current) {
+    if (idsKey !== prevIdsKeyRef.current) {
       prevIdsKeyRef.current = idsKey;
-      for (let i = 0; i < ids.length; i += 1) {
-        body.setColorAt(i, colorForId(ids[i]));
+
+      const kindIds: string[][] = KIND_PARTS.map(() => []);
+      const slots = slotRef.current;
+      slots.clear();
+      for (const id of ids) {
+        const kind = kindForId(id);
+        slots.set(id, { kind, slot: kindIds[kind].length });
+        kindIds[kind].push(id);
       }
-      if (body.instanceColor) body.instanceColor.needsUpdate = true;
+      kindIdsRef.current = kindIds;
+
+      for (let kind = 0; kind < KIND_COUNT; kind += 1) {
+        KIND_PARTS[kind].forEach((spec, partIdx) => {
+          if (!spec.tinted) return;
+          const mesh = meshRefs.current[kind][partIdx];
+          if (!mesh) return;
+          const list = kindIds[kind];
+          for (let slot = 0; slot < list.length; slot += 1) {
+            mesh.setColorAt(slot, colorForId(list[slot]));
+          }
+          if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        });
+      }
     }
   }, [worldAgents]);
 
@@ -338,15 +451,9 @@ export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
 
   // ── Frame loop: sample timed paths, write instance matrices ──
   useFrame(() => {
-    const body = bodyRef.current;
-    const cabin = cabinRef.current;
-    const wheels = wheelsRef.current;
-    const head = headRef.current;
-    const tail = tailRef.current;
-    if (!body || !cabin || !wheels || !head || !tail) return;
-
     const states = statesRef.current;
     const order = orderRef.current;
+    const slots = slotRef.current;
     const rate = tickRateRef.current > 0 ? tickRateRef.current : 1;
     const renderTime = nowSeconds() - INTERP_DELAY_TICKS / rate;
     // How long the corner blend needs the previous waypoint to stick around.
@@ -401,30 +508,23 @@ export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
       visual.pos.copy(_pos);
       visual.heading = state.heading;
 
+      const placement = slots.get(order[i]);
+      if (!placement) continue;
+
       _quat.setFromAxisAngle(UP, state.heading);
       _base.compose(_pos, _quat, ONE);
 
-      _part.multiplyMatrices(_base, BODY_LOCAL);
-      body.setMatrixAt(i, _part);
-      _part.multiplyMatrices(_base, CABIN_LOCAL);
-      cabin.setMatrixAt(i, _part);
-      for (let w = 0; w < 4; w += 1) {
-        _part.multiplyMatrices(_base, WHEEL_LOCALS[w]);
-        wheels.setMatrixAt(i * 4 + w, _part);
-      }
-      for (let l = 0; l < 2; l += 1) {
-        _part.multiplyMatrices(_base, HEADLIGHT_LOCALS[l]);
-        head.setMatrixAt(i * 2 + l, _part);
-        _part.multiplyMatrices(_base, TAILLIGHT_LOCALS[l]);
-        tail.setMatrixAt(i * 2 + l, _part);
+      const parts = KIND_PARTS[placement.kind];
+      const meshes = meshRefs.current[placement.kind];
+      for (let p = 0; p < parts.length; p += 1) {
+        const mesh = meshes[p];
+        if (!mesh) continue;
+        _part.multiplyMatrices(_base, parts[p].local);
+        mesh.setMatrixAt(placement.slot, _part);
       }
     }
 
-    body.instanceMatrix.needsUpdate = true;
-    cabin.instanceMatrix.needsUpdate = true;
-    wheels.instanceMatrix.needsUpdate = true;
-    head.instanceMatrix.needsUpdate = true;
-    tail.instanceMatrix.needsUpdate = true;
+    markInstancesDirty(meshRefs.current);
 
     // Selection ring follows the selected car.
     const ring = ringRef.current;
@@ -438,10 +538,10 @@ export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
     }
   });
 
-  const handleClick = (event: ThreeEvent<MouseEvent>) => {
+  const handleClick = (kind: number) => (event: ThreeEvent<MouseEvent>) => {
     event.stopPropagation();
     if (event.instanceId === undefined) return;
-    const id = orderRef.current[event.instanceId];
+    const id = kindIdsRef.current[kind]?.[event.instanceId];
     if (id) {
       setSelectedAgent(id);
       // Selecting a car locks the camera above it right away.
@@ -449,43 +549,43 @@ export default function AgentLayer({ tickRateHz }: AgentLayerProps) {
     }
   };
 
+  // Instance counts per kind (derived from ids, so remounts happen only when
+  // the population actually changes).
+  const kindCounts = useMemo(() => {
+    const counts = KIND_PARTS.map(() => 0);
+    for (const agent of worldAgents) counts[kindForId(agent.id)] += 1;
+    return counts;
+  }, [worldAgents]);
+
   if (!grid || count === 0) return null;
 
   return (
     <group>
-      <instancedMesh
-        key={`body-${count}`}
-        ref={bodyRef}
-        args={[bodyGeo, bodyMat, count]}
-        frustumCulled={false}
-        onClick={handleClick}
-        onPointerOver={() => (document.body.style.cursor = "pointer")}
-        onPointerOut={() => (document.body.style.cursor = "auto")}
-      />
-      <instancedMesh
-        key={`cabin-${count}`}
-        ref={cabinRef}
-        args={[cabinGeo, glassMat, count]}
-        frustumCulled={false}
-      />
-      <instancedMesh
-        key={`wheels-${count}`}
-        ref={wheelsRef}
-        args={[wheelGeo, wheelMat, count * 4]}
-        frustumCulled={false}
-      />
-      <instancedMesh
-        key={`head-${count}`}
-        ref={headRef}
-        args={[lightGeo, headlightMat, count * 2]}
-        frustumCulled={false}
-      />
-      <instancedMesh
-        key={`tail-${count}`}
-        ref={tailRef}
-        args={[lightGeo, taillightMat, count * 2]}
-        frustumCulled={false}
-      />
+      {KIND_PARTS.map((parts, kind) =>
+        kindCounts[kind] === 0
+          ? null
+          : parts.map((spec, partIdx) => (
+              <instancedMesh
+                key={`${kind}-${partIdx}-${kindCounts[kind]}`}
+                ref={(mesh: InstancedMesh | null) => {
+                  meshRefs.current[kind][partIdx] = mesh;
+                }}
+                args={[spec.geo, spec.mat, kindCounts[kind]]}
+                frustumCulled={false}
+                onClick={partIdx === 0 ? handleClick(kind) : undefined}
+                onPointerOver={
+                  partIdx === 0
+                    ? () => (document.body.style.cursor = "pointer")
+                    : undefined
+                }
+                onPointerOut={
+                  partIdx === 0
+                    ? () => (document.body.style.cursor = "auto")
+                    : undefined
+                }
+              />
+            )),
+      )}
       <mesh
         ref={ringRef}
         geometry={selectionRingGeo}
