@@ -1,4 +1,10 @@
-export type TileType = "road" | "house" | "empty" | "intersection" | "water";
+export type TileType =
+  | "road"
+  | "house"
+  | "empty"
+  | "intersection"
+  | "water"
+  | "parking";
 export type TileDir = "N" | "S" | "E" | "W" | "NE" | "NW" | "SE" | "SW";
 
 export type Tile = {

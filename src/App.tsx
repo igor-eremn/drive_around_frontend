@@ -5,6 +5,8 @@ import MapTiles from "./components/r3f/MapTiles";
 import AgentLayer from "./components/r3f/AgentLayer";
 import BuildingsLayer from "./components/r3f/BuildingsLayer";
 import TrafficLightLayer from "./components/r3f/TrafficLightLayer";
+import ParkingProgressLayer from "./components/r3f/ParkingProgressLayer";
+import RouteLineLayer from "./components/r3f/RouteLineLayer";
 import CameraRig from "./components/r3f/CameraRig";
 import AgentPanel from "./components/panels/AgentPanel";
 import ControlsPanel from "./components/panels/ControlsPanel";
@@ -83,6 +85,8 @@ export default function App() {
         <BuildingsLayer />
         <AgentLayer tickRateHz={comms.tickRateHz} />
         <TrafficLightLayer />
+        <ParkingProgressLayer />
+        <RouteLineLayer />
         <CameraRig />
         <Stats />
       </Canvas>

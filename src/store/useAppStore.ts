@@ -7,6 +7,9 @@ export type Agent = {
   id: string;
   x: number;
   y: number;
+  state?: "driving" | "parking";
+  // 0..1 while state === "parking"; absent while driving.
+  parkProgress?: number;
 };
 
 type AppState = {

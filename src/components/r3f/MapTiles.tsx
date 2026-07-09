@@ -20,6 +20,8 @@ const EDGE_LINE_COLOR = "#e5e7eb"; // white edge line
 const DIVIDER_COLOR = "#eab308"; // yellow center divider (opposing traffic)
 const LANE_DASH_COLOR = "#d9dde2"; // white dashes between same-direction lanes
 const ARROW_COLOR = "#f8fafc";
+const PARKING_COLOR = "#5c6066"; // lighter than road asphalt, reads as a lot
+const STALL_LINE_COLOR = "#eef0f2";
 
 // Flat road markings float slightly above the tile top to avoid z-fighting.
 const TILE_TOP = TILE_HEIGHT;
@@ -83,6 +85,7 @@ const edgeLineGeo = flatPlane(TILE_SIZE * 0.98, LINE_WIDTH);
 const dashGeo = flatPlane(DASH_LENGTH, LINE_WIDTH);
 const laneDashGeo = flatPlane(TILE_SIZE * 0.34, 0.045);
 const stopLineGeo = flatPlane(TILE_SIZE * 0.82, 0.12);
+const stallLineGeo = flatPlane(TILE_SIZE * 0.9, 0.04);
 
 /** Road-style arrow (stem + triangular head), tip pointing -Z at rotY = 0. */
 function buildArrowGeometry(): THREE.BufferGeometry {
@@ -197,7 +200,7 @@ function MarkInstances({
 function isDrivable(grid: Grid, x: number, y: number): boolean {
   if (x < 0 || y < 0 || x >= grid.width || y >= grid.height) return false;
   const type = grid.tiles[y][x].type;
-  return type === "road" || type === "intersection";
+  return type === "road" || type === "intersection" || type === "parking";
 }
 
 function isIntersection(grid: Grid, x: number, y: number): boolean {
@@ -220,12 +223,14 @@ type TileGroups = {
   groundA: Position[];
   groundB: Position[];
   road: Position[];
+  parking: Position[];
   water: Position[];
   rails: FlatMark[];
   edgeLines: FlatMark[];
   dividerDashes: FlatMark[];
   laneDashes: FlatMark[];
   stopLines: FlatMark[];
+  stallLines: FlatMark[];
   arrows: FlatMark[];
 };
 
@@ -242,12 +247,14 @@ function groupTiles(grid: Grid): TileGroups {
     groundA: [],
     groundB: [],
     road: [],
+    parking: [],
     water: [],
     rails: [],
     edgeLines: [],
     dividerDashes: [],
     laneDashes: [],
     stopLines: [],
+    stallLines: [],
     arrows: [],
   };
 
@@ -263,6 +270,20 @@ function groupTiles(grid: Grid): TileGroups {
 
       if (tile.type === "water") {
         groups.water.push([cx, WATER_HEIGHT / 2, cz]);
+        continue;
+      }
+
+      if (tile.type === "parking") {
+        groups.parking.push(base);
+        // Stall boundary: a line across the space's back edge, opposite the
+        // exit direction, perpendicular to the direction of travel.
+        if (tile.dir && FORWARD[tile.dir]) {
+          const [fx, fy] = FORWARD[tile.dir];
+          groups.stallLines.push({
+            pos: [cx - fx * half, LINE_Y, cz - fy * half],
+            rotY: tile.dir === "E" || tile.dir === "W" ? Math.PI / 2 : 0,
+          });
+        }
         continue;
       }
 
@@ -393,6 +414,7 @@ export default function MapTiles() {
       <BoxInstances positions={groups.groundA} geometry={tileGeo} color={GROUND_A} />
       <BoxInstances positions={groups.groundB} geometry={tileGeo} color={GROUND_B} />
       <BoxInstances positions={groups.road} geometry={tileGeo} color={ROAD_COLOR} />
+      <BoxInstances positions={groups.parking} geometry={tileGeo} color={PARKING_COLOR} />
       <BoxInstances positions={groups.water} geometry={waterGeo} color={WATER_COLOR} />
       <MarkInstances marks={groups.rails} geometry={railGeo} color={RAIL_COLOR} lit />
       <MarkInstances
@@ -416,6 +438,12 @@ export default function MapTiles() {
         marks={groups.stopLines}
         geometry={stopLineGeo}
         color={EDGE_LINE_COLOR}
+      />
+      <MarkInstances
+        marks={groups.stallLines}
+        geometry={stallLineGeo}
+        color={STALL_LINE_COLOR}
+        opacity={0.65}
       />
       <MarkInstances
         marks={groups.arrows}

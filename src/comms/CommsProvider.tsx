@@ -3,6 +3,7 @@ import { CommsContext } from "./CommsContext";
 import type { Building, Grid, LightState, Tile, TileDir, TileType } from "../store/grid";
 import type { Agent } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
+import { agentRoutes, type RouteCell } from "../components/r3f/agentRoutes";
 
 // NOTE: this provider deliberately keeps NO per-message React state (no log
 // feed, no "last read" strings) and never console.logs message payloads.
@@ -21,7 +22,8 @@ function isTileType(value: unknown): value is TileType {
     value === "house" ||
     value === "empty" ||
     value === "intersection" ||
-    value === "water"
+    value === "water" ||
+    value === "parking"
   );
 }
 
@@ -84,6 +86,8 @@ function parseAgentsPayload(value: unknown): Agent[] | null {
       id?: unknown;
       x?: unknown;
       y?: unknown;
+      state?: unknown;
+      parkProgress?: unknown;
     };
     if (
       typeof candidate.id !== "string" ||
@@ -93,14 +97,45 @@ function parseAgentsPayload(value: unknown): Agent[] | null {
       return null;
     }
 
-    agents.push({
+    const agent: Agent = {
       id: candidate.id,
       x: candidate.x,
       y: candidate.y,
-    });
+    };
+    if (candidate.state === "driving" || candidate.state === "parking") {
+      agent.state = candidate.state;
+    }
+    if (typeof candidate.parkProgress === "number") {
+      agent.parkProgress = candidate.parkProgress;
+    }
+    agents.push(agent);
   }
 
   return agents;
+}
+
+function parseRoutesPayload(value: unknown): { id: string; cells: RouteCell[] }[] | null {
+  if (!Array.isArray(value)) return null;
+
+  const routes: { id: string; cells: RouteCell[] }[] = [];
+  for (const item of value) {
+    if (typeof item !== "object" || item === null) return null;
+    const candidate = item as { id?: unknown; cells?: unknown };
+    if (typeof candidate.id !== "string" || !Array.isArray(candidate.cells)) {
+      return null;
+    }
+
+    const cells: RouteCell[] = [];
+    for (const c of candidate.cells) {
+      if (typeof c !== "object" || c === null) return null;
+      const cc = c as { x?: unknown; y?: unknown };
+      if (typeof cc.x !== "number" || typeof cc.y !== "number") return null;
+      cells.push({ x: cc.x, y: cc.y });
+    }
+    routes.push({ id: candidate.id, cells });
+  }
+
+  return routes;
 }
 
 function parseLightsPayload(value: unknown): LightState[] | null {
@@ -297,6 +332,17 @@ export default function CommsProvider({ children }: CommsProviderProps) {
               setAgents(agents);
             } else {
               applyAgentsUpdate(agents);
+            }
+            return;
+          }
+          case "agent.route.init":
+          case "agent.route.update": {
+            const routes = parseRoutesPayload(envelope.data);
+            if (!routes) return;
+            // Kept out of React state (see agentRoutes.ts) — sparse writes,
+            // read fresh each frame by RouteLineLayer.
+            for (const r of routes) {
+              agentRoutes.set(r.id, r.cells);
             }
             return;
           }
