@@ -20,8 +20,11 @@ const EDGE_LINE_COLOR = "#e5e7eb"; // white edge line
 const DIVIDER_COLOR = "#eab308"; // yellow center divider (opposing traffic)
 const LANE_DASH_COLOR = "#d9dde2"; // white dashes between same-direction lanes
 const ARROW_COLOR = "#f8fafc";
-const PARKING_COLOR = "#5c6066"; // lighter than road asphalt, reads as a lot
+const PARKING_COLOR = "#71767d"; // lighter than road asphalt, reads as a lot
 const STALL_LINE_COLOR = "#eef0f2";
+const PARK_COLOR = "#5e8a52"; // park grass
+const TRUNK_COLOR = "#6b4a2f";
+const FOLIAGE_COLOR = "#3e7c46";
 
 // Flat road markings float slightly above the tile top to avoid z-fighting.
 const TILE_TOP = TILE_HEIGHT;
@@ -109,6 +112,14 @@ const arrowGeo = buildArrowGeometry();
 
 const tileGeo = new THREE.BoxGeometry(TILE_SIZE, TILE_HEIGHT, TILE_SIZE);
 const waterGeo = new THREE.BoxGeometry(TILE_SIZE, WATER_HEIGHT, TILE_SIZE);
+// Mini trees for park tiles: trunk + blobby foliage, scaled per instance.
+// Only local offsets are baked into the geometry — instances are positioned
+// at the tile top, so per-instance scaling makes taller trees, not floating
+// ones.
+const trunkGeo = new THREE.CylinderGeometry(0.05, 0.07, 0.3, 6);
+trunkGeo.translate(0, 0.15, 0);
+const foliageGeo = new THREE.IcosahedronGeometry(0.24, 0);
+foliageGeo.translate(0, 0.44, 0);
 // Bridge railing: a low wall along the edge of a bridge tile.
 const railGeo = new THREE.BoxGeometry(TILE_SIZE, 0.16, 0.06);
 railGeo.translate(0, TILE_HEIGHT + 0.08 - LINE_Y, 0); // positioned via LINE-height marks
@@ -195,6 +206,40 @@ function MarkInstances({
   );
 }
 
+function TreeInstances({
+  trees,
+  geometry,
+  color,
+}: {
+  trees: { pos: Position; rotY: number; scale: number }[];
+  geometry: THREE.BufferGeometry;
+  color: string;
+}) {
+  const meshRef = useRef<InstancedMesh>(null);
+
+  useLayoutEffect(() => {
+    if (!meshRef.current) return;
+    const temp = new Object3D();
+    for (let i = 0; i < trees.length; i += 1) {
+      const [x, y, z] = trees[i].pos;
+      temp.position.set(x, y, z);
+      temp.rotation.set(0, trees[i].rotY, 0);
+      temp.scale.setScalar(trees[i].scale);
+      temp.updateMatrix();
+      meshRef.current.setMatrixAt(i, temp.matrix);
+    }
+    meshRef.current.instanceMatrix.needsUpdate = true;
+  }, [trees]);
+
+  if (trees.length === 0) return null;
+
+  return (
+    <instancedMesh ref={meshRef} args={[geometry, undefined, trees.length]}>
+      <meshLambertMaterial color={color} />
+    </instancedMesh>
+  );
+}
+
 // ─── Grid analysis ───────────────────────────────────────────────────────────
 
 function isDrivable(grid: Grid, x: number, y: number): boolean {
@@ -218,13 +263,17 @@ function dirAt(grid: Grid, x: number, y: number): TileDir | undefined {
   return grid.tiles[y][x].dir;
 }
 
+type Tree = { pos: Position; rotY: number; scale: number };
+
 type TileGroups = {
   sidewalk: Position[];
   groundA: Position[];
   groundB: Position[];
   road: Position[];
   parking: Position[];
+  park: Position[];
   water: Position[];
+  trees: Tree[];
   rails: FlatMark[];
   edgeLines: FlatMark[];
   dividerDashes: FlatMark[];
@@ -248,7 +297,9 @@ function groupTiles(grid: Grid): TileGroups {
     groundB: [],
     road: [],
     parking: [],
+    park: [],
     water: [],
+    trees: [],
     rails: [],
     edgeLines: [],
     dividerDashes: [],
@@ -273,16 +324,48 @@ function groupTiles(grid: Grid): TileGroups {
         continue;
       }
 
+      if (tile.type === "park") {
+        groups.park.push(base);
+        // Deterministic mini trees: a coordinate hash decides presence,
+        // offset, rotation and size — no stored state, stable per reload.
+        const h = ((x * 73856093) ^ (y * 19349663)) >>> 0;
+        if (h % 10 < 6) {
+          const ox = ((((h >> 3) % 7) - 3) / 7) * 0.6;
+          const oz = ((((h >> 6) % 7) - 3) / 7) * 0.6;
+          groups.trees.push({
+            pos: [cx + ox, TILE_HEIGHT, cz + oz],
+            rotY: ((h >> 9) % 628) / 100,
+            scale: 0.75 + ((h >> 4) % 60) / 100,
+          });
+        }
+        continue;
+      }
+
       if (tile.type === "parking") {
         groups.parking.push(base);
-        // Stall boundary: a line across the space's back edge, opposite the
-        // exit direction, perpendicular to the direction of travel.
+        // Painted stall box: back edge (opposite the exit direction) plus
+        // the side separators between adjacent spots. Shared separators are
+        // drawn once (only when the previous neighbor isn't also a spot).
         if (tile.dir && FORWARD[tile.dir]) {
           const [fx, fy] = FORWARD[tile.dir];
+          const exitsEW = tile.dir === "E" || tile.dir === "W";
           groups.stallLines.push({
             pos: [cx - fx * half, LINE_Y, cz - fy * half],
-            rotY: tile.dir === "E" || tile.dir === "W" ? Math.PI / 2 : 0,
+            rotY: exitsEW ? Math.PI / 2 : 0,
           });
+          if (exitsEW) {
+            // Run stacks vertically: separators on N/S edges.
+            if (grid.tiles[y - 1]?.[x]?.type !== "parking") {
+              groups.stallLines.push({ pos: [cx, LINE_Y, cz - half], rotY: 0 });
+            }
+            groups.stallLines.push({ pos: [cx, LINE_Y, cz + half], rotY: 0 });
+          } else {
+            // Run stacks horizontally: separators on E/W edges.
+            if (grid.tiles[y]?.[x - 1]?.type !== "parking") {
+              groups.stallLines.push({ pos: [cx - half, LINE_Y, cz], rotY: Math.PI / 2 });
+            }
+            groups.stallLines.push({ pos: [cx + half, LINE_Y, cz], rotY: Math.PI / 2 });
+          }
         }
         continue;
       }
@@ -415,7 +498,10 @@ export default function MapTiles() {
       <BoxInstances positions={groups.groundB} geometry={tileGeo} color={GROUND_B} />
       <BoxInstances positions={groups.road} geometry={tileGeo} color={ROAD_COLOR} />
       <BoxInstances positions={groups.parking} geometry={tileGeo} color={PARKING_COLOR} />
+      <BoxInstances positions={groups.park} geometry={tileGeo} color={PARK_COLOR} />
       <BoxInstances positions={groups.water} geometry={waterGeo} color={WATER_COLOR} />
+      <TreeInstances trees={groups.trees} geometry={trunkGeo} color={TRUNK_COLOR} />
+      <TreeInstances trees={groups.trees} geometry={foliageGeo} color={FOLIAGE_COLOR} />
       <MarkInstances marks={groups.rails} geometry={railGeo} color={RAIL_COLOR} lit />
       <MarkInstances
         marks={groups.edgeLines}

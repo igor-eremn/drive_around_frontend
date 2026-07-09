@@ -23,7 +23,8 @@ function isTileType(value: unknown): value is TileType {
     value === "empty" ||
     value === "intersection" ||
     value === "water" ||
-    value === "parking"
+    value === "parking" ||
+    value === "park"
   );
 }
 
