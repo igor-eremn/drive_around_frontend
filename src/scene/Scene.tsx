@@ -30,11 +30,13 @@ export default function Scene() {
       camera={{ position: [-250, 560, 720], fov: 38, near: 40, far: 7000 }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
       shadows={{ type: THREE.PCFShadowMap, autoUpdate: false }}
-      flat // inks are printed as they are, without tone mapping
+      flat // the light is set so that white plaster in the sun is just white
     >
-      <color attach="background" args={[palette.mat]} />
-      {/* Only there to cast shadows: paper.ts draws the light itself. */}
+      <color attach="background" args={[palette.wall]} />
+      <hemisphereLight args={["#f7f9ff", "#d6d4d0", 1.6]} />
       <directionalLight
+        color="#fff6ea"
+        intensity={2.5}
         position={[-840, 1080, 624]}
         castShadow
         shadow-mapSize={[4096, 4096]}
@@ -44,7 +46,7 @@ export default function Scene() {
         shadow-camera-bottom={-1060}
         shadow-camera-near={100}
         shadow-camera-far={2800}
-        shadow-radius={1.8}
+        shadow-radius={2.6}
         shadow-normalBias={0.6}
         shadow-bias={-0.0004}
       />

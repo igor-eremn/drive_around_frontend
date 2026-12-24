@@ -5,8 +5,8 @@ import { Polyline } from "../city/polyline";
 import type { City } from "../city/types";
 import { useApp } from "../store";
 import { MeshBuilder } from "./meshBuilder";
-import { paperMaterial } from "./paper";
-import { seeded } from "./palette";
+import { modelMaterial } from "./model";
+import { materials, seeded } from "./palette";
 
 // Pedestrians, boats and the Ferris wheel. They are scenery: the browser moves
 // them, and they never meet the traffic, so the server knows nothing of them.
@@ -43,14 +43,14 @@ class LifeMeshes {
       }
     });
 
-    const material = paperMaterial({ folds: true, painted: true, solid: true });
+    const material = modelMaterial({ folds: true, painted: true });
     this.people = new THREE.InstancedMesh(person(), material, this.walkers.length);
-    const clothes = ["#d6453d", "#2f6fb3", "#f2b632", "#f7f7f4", "#3f4750", "#6d8f7a", "#b77aa5", "#e8803a"].map((c) => new THREE.Color(c));
+    const clothes = [materials.plaster, materials.card, materials.graphite, materials.walnut, materials.felt].map((c) => new THREE.Color(c));
     this.walkers.forEach((_, i) => this.people.setColorAt(i, clothes[Math.floor(random() * clothes.length)]));
 
     this.river = new Polyline(city.river.path);
     this.boats = new THREE.InstancedMesh(boat(), material, BOATS);
-    for (let i = 0; i < BOATS; i++) this.boats.setColorAt(i, new THREE.Color(["#f7f7f4", "#c8493a", "#2f6fb3"][i % 3]));
+    for (let i = 0; i < BOATS; i++) this.boats.setColorAt(i, new THREE.Color([materials.plaster, materials.limewood, materials.walnut][i % 3]));
 
     this.people.frustumCulled = this.boats.frustumCulled = false;
     this.group.add(this.people, this.boats);
@@ -60,7 +60,7 @@ class LifeMeshes {
       const { rim, stand, cabin } = ferrisWheel();
       const post = new THREE.Mesh(stand, material);
       const cabins = new THREE.InstancedMesh(cabin, material, CABINS);
-      const colors = ["#d6453d", "#f2b632", "#2f9c8c", "#2f6fb3"];
+      const colors = [materials.limewood, materials.plaster, materials.walnut, materials.chalk];
       for (let i = 0; i < CABINS; i++) cabins.setColorAt(i, new THREE.Color(colors[i % 4]));
       cabins.frustumCulled = false;
       this.wheel.add(new THREE.Mesh(rim, material));
@@ -177,7 +177,7 @@ const WHEEL_HEIGHT = 25;
 
 /** The wheel stands in the x-y plane of the scene and turns around z. */
 function ferrisWheel() {
-  const white = "#f4f1ea";
+  const white = materials.limewood;
   const rim = new MeshBuilder();
   const sides = CABINS * 2;
   for (const z of [-1.3, 1.3]) {
@@ -189,7 +189,7 @@ function ferrisWheel() {
   }
   const stand = new MeshBuilder();
   for (const z of [-2.6, 2.6]) {
-    for (const x of [-10, 10]) beam(stand, [x, 0, z * 1.6], [0, WHEEL_HEIGHT, z], 0.8, "#4f6d8a");
+    for (const x of [-10, 10]) beam(stand, [x, 0, z * 1.6], [0, WHEEL_HEIGHT, z], 0.8, materials.walnut);
   }
   stand.box(0, 0, 26, 12, 0, 0.1, 0.7, "#d9d4c7");
   const cabin = new MeshBuilder();

@@ -9,7 +9,7 @@ import type { Future } from "../net/protocol";
 import { useApp } from "../store";
 import { MeshBuilder } from "./meshBuilder";
 import { palette } from "./palette";
-import { inFuture } from "./paper";
+import { inFuture } from "./model";
 
 const overlay = { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 };
 
@@ -17,6 +17,7 @@ const overlay = { transparent: true, depthWrite: false, polygonOffset: true, pol
 export function SelectedRoute() {
   const future = useApp((s) => s.future);
   const route = useApp((s) => s.details[s.future]?.route);
+  const jammed = useApp((s) => Boolean(s.details[s.future]?.jam));
   const selected = useApp((s) => s.selected);
   const camera = useApp((s) => s.camera);
   const ring = useRef<THREE.Mesh>(null);
@@ -30,9 +31,9 @@ export function SelectedRoute() {
     return m.build();
   }, [route]);
   useEffect(() => () => geometry?.dispose(), [geometry]);
-  // From above, show the whole way, even behind buildings.
-  const ink = useMemo(() => inFuture(new THREE.MeshBasicMaterial({ color: palette.route, depthTest: camera === "chase", ...overlay }), future), [camera, future]);
-  useEffect(() => () => ink.dispose(), [ink]);
+  // From above, show the whole way, even behind buildings. In a jam it would cover the cars.
+  const paint = useMemo(() => inFuture(new THREE.MeshBasicMaterial({ color: palette.route, depthTest: camera === "chase" || jammed, ...overlay }), future), [camera, future, jammed]);
+  useEffect(() => () => paint.dispose(), [paint]);
 
   useFrame(({ camera }) => {
     if (!ring.current || selected === null) return;
@@ -45,14 +46,14 @@ export function SelectedRoute() {
   const end = route && route.length >= 6 ? route.slice(-3) : null;
   return (
     <>
-      {geometry && <mesh geometry={geometry} material={ink} />}
+      {geometry && <mesh geometry={geometry} material={paint} />}
       {end && (
-        <mesh position={[end[0], 9, end[1]]} rotation={[Math.PI, 0, 0]} material={ink}>
+        <mesh position={[end[0], 9, end[1]]} rotation={[Math.PI, 0, 0]} material={paint}>
           <coneGeometry args={[2.4, 7, 5]} />
         </mesh>
       )}
       {selected !== null && camera !== "chase" && (
-        <mesh ref={ring} rotation={[-Math.PI / 2, 0, 0]} material={ink}>
+        <mesh ref={ring} rotation={[-Math.PI / 2, 0, 0]} material={paint}>
           <ringGeometry args={[3.6, 4.4, 40]} />
         </mesh>
       )}

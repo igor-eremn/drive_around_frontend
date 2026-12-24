@@ -4,7 +4,7 @@ import * as THREE from "three";
 import type { City } from "../city/types";
 import { playbackOf, type Playback } from "../net/playback";
 import { Flag } from "../net/protocol";
-import { inFuture, paperMaterial } from "./paper";
+import { inFuture, modelMaterial } from "./model";
 import { useApp } from "../store";
 import type { Future } from "../net/protocol";
 import { buildCar, carShapes, MOTORBIKE } from "./carGeometry";
@@ -36,7 +36,7 @@ class CarMeshes {
     const used = carShapes.map(() => 0);
     for (const kind of kinds) this.slot.push(used[kind]++);
 
-    const paint = paperMaterial({ painted: true, solid: true, future });
+    const paint = modelMaterial({ painted: true, vivid: true, future });
     this.bodies = carShapes.map((_, kind) => new THREE.InstancedMesh(buildCar(kind), paint, used[kind]));
     const color = new THREE.Color();
     kinds.forEach((kind, id) => this.bodies[kind].setColorAt(this.slot[id], color.set(paintFor(kind, this.slot[id]))));
@@ -128,7 +128,7 @@ function softSquare() {
   canvas.width = canvas.height = 64;
   const ctx = canvas.getContext("2d")!;
   ctx.filter = "blur(6px)";
-  ctx.fillStyle = "rgba(31, 44, 117, 0.5)";
+  ctx.fillStyle = "rgba(30, 32, 36, 0.55)";
   ctx.fillRect(12, 12, 40, 40);
   return new THREE.CanvasTexture(canvas);
 }

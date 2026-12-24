@@ -1,34 +1,37 @@
 import { MeshBuilder, type P3 } from "./meshBuilder";
-import { inks } from "./palette";
+import { materials } from "./palette";
 
 // Bodies point along +x with their center at the origin. White parts take the
 // instance's paint colour; darker parts stay dark.
 
 export type CarShape = { name: string; length: number; width: number; paint: string[] };
 
-const everyday = [inks.white, inks.mist, inks.ink, inks.pink, inks.blue, inks.green, inks.sky, inks.yellow];
+// Strong paint: in a white model, the cars are what you should see. No car is
+// the red of a jam.
+const paint = { orange: "#f26a1b", blue: "#1b53d9", black: "#24262b", teal: "#0a9a8c", yellow: "#ffbe0b", violet: "#7b3fc4", sky: "#2fa4e7" };
+const everyday = [paint.orange, paint.blue, paint.black, paint.teal, paint.sky, paint.violet, paint.black];
 
 /** In the backend's order, with the lengths from its sim/car.go. */
 export const carShapes: CarShape[] = [
   { name: "Sedan", length: 4.4, width: 1.85, paint: everyday },
   { name: "SUV", length: 4.7, width: 1.95, paint: everyday },
-  { name: "Van", length: 5.2, width: 2.0, paint: [inks.white, inks.white, inks.mist, inks.blue, inks.pink] },
-  { name: "Truck", length: 6.8, width: 2.3, paint: [inks.pink, inks.blue, inks.ink, inks.green] },
-  { name: "Hatchback", length: 3.9, width: 1.78, paint: [inks.white, inks.sky, inks.pink, inks.mint, inks.ink, inks.blush] },
-  { name: "Pickup", length: 5.4, width: 2.0, paint: [inks.ink, inks.green, inks.white, inks.blue] },
-  { name: "Sports car", length: 4.3, width: 1.9, paint: [inks.pink, inks.blue, inks.ink, inks.green] },
-  { name: "Taxi", length: 4.5, width: 1.85, paint: [inks.yellow] },
-  { name: "Motorbike", length: 2.2, width: 0.75, paint: [inks.pink, inks.blue, inks.ink, inks.green] },
-  { name: "Bus", length: 11, width: 2.55, paint: [inks.pink] },
+  { name: "Van", length: 5.2, width: 2.0, paint: [paint.blue, paint.black, paint.sky, paint.orange] },
+  { name: "Truck", length: 6.8, width: 2.3, paint: [paint.orange, paint.blue, paint.black, paint.teal] },
+  { name: "Hatchback", length: 3.9, width: 1.78, paint: [paint.sky, paint.orange, paint.teal, paint.black, paint.violet] },
+  { name: "Pickup", length: 5.4, width: 2.0, paint: [paint.black, paint.teal, paint.orange] },
+  { name: "Sports car", length: 4.3, width: 1.9, paint: [paint.orange, paint.blue, paint.black, paint.teal] },
+  { name: "Taxi", length: 4.5, width: 1.85, paint: [paint.yellow] },
+  { name: "Motorbike", length: 2.2, width: 0.75, paint: [paint.orange, paint.blue, paint.black, paint.teal] },
+  { name: "Bus", length: 11, width: 2.55, paint: [paint.orange] },
 ];
 export const MOTORBIKE = 8;
 
 const PAINT = "#ffffff";
-const GLASS = inks.ink;
-const TIRE = inks.ink;
-const TRIM = inks.ink;
-const HUB = inks.mist;
-const LIGHT = inks.lemon;
+const GLASS = materials.graphite;
+const TIRE = materials.graphite;
+const TRIM = materials.graphite;
+const HUB = materials.board;
+const LIGHT = materials.plaster;
 
 type Slab = { x0: number; x1: number; w: number; h: number };
 
@@ -136,8 +139,8 @@ export function buildCar(kind: number) {
       wheels(0.46, back + 1.3, front - 1.05);
       body(front - 1.9, front, 0.4, 1.3);
       cabin(front - 1.85, front - 0.15, 0.4, 0.05, 1.3, 2.2);
-      m.box(-0.95, 0, length - 2, w - 0.02, 0, 0.8, 2.85, "#e9e6dd");
-      m.box(-0.95, 0, length - 1.98, w, 0, 1.5, 1.85, PAINT); // livery band
+      m.box(-0.95, 0, length - 2, w - 0.02, 0, 0.8, 2.85, PAINT);
+      m.box(-0.95, 0, length - 1.98, w, 0, 1.5, 1.85, materials.plaster); // livery band
       m.box(-0.95, 0, length - 2.2, w - 0.9, 0, 0.5, 0.8, TRIM);
       face(0.72, front - 0.5, 1.5);
       break;
@@ -145,7 +148,7 @@ export function buildCar(kind: number) {
       wheels(0.5, back + 2.6, front - 2.4);
       m.box(0, 0, length, w, 0, 0.36, 1.2, PAINT);
       m.box(0, 0, length - 0.06, w - 0.06, 0, 1.2, 2.35, GLASS);
-      m.box(0, 0, length, w, 0, 2.35, 2.85, PAINT, "#ece8de");
+      m.box(0, 0, length, w, 0, 2.35, 2.85, PAINT);
       for (let x = back + 1.4; x < front - 1; x += 1.5) m.box(x, 0, 0.12, w - 0.02, 0, 1.2, 2.35, PAINT);
       m.box(0, 0, length + 0.02, w + 0.02, 0, 0.92, 1.06, "#ece8de"); // stripe
       m.box(front, 0, 0.06, 1.5, 0, 2.42, 2.72, "#ffb81c"); // destination sign

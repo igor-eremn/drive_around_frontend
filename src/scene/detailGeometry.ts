@@ -2,7 +2,7 @@ import { LANE_WIDTH, Polyline } from "../city/polyline";
 import type { City, Landmark, Place } from "../city/types";
 import { gable } from "./buildingGeometry";
 import { MeshBuilder, type P3 } from "./meshBuilder";
-import { palette } from "./palette";
+import { materials, palette } from "./palette";
 
 const GROUND = 0.19; // top of parks and plazas
 
@@ -131,8 +131,8 @@ function stadium(m: MeshBuilder, { x, y, angle }: Landmark) {
   const rect = (u: number, v: number, w: number, d: number, h: number, color: string) =>
     flat([[u - w / 2, v - d / 2], [u + w / 2, v - d / 2], [u + w / 2, v + d / 2], [u - w / 2, v + d / 2]], h, color);
 
-  rect(0, 0, 66, 44, GROUND + 0.03, "#b8694f"); // running track
-  for (let i = 0; i < 8; i++) rect(-24.5 + i * 7, 0, 7, 34, GROUND + 0.06, i % 2 ? "#7fb95a" : "#8dc667");
+  rect(0, 0, 66, 44, GROUND + 0.03, materials.card); // running track
+  for (let i = 0; i < 8; i++) rect(-24.5 + i * 7, 0, 7, 34, GROUND + 0.06, i % 2 ? materials.moss : palette.lawn);
   rect(0, 0, 0.3, 34, GROUND + 0.09, palette.paint);
   for (const s of [-1, 1]) {
     rect(s * 27.8, 0, 0.3, 34, GROUND + 0.09, palette.paint);
@@ -143,9 +143,9 @@ function stadium(m: MeshBuilder, { x, y, angle }: Landmark) {
 
   const tiers: [number, number, number, string][] = [
     [33, 22, 1.2, "#e9e4d8"],
-    [39, 28, 5, "#3f7fb5"],
+    [39, 28, 5, materials.limewood],
     [46, 35, 10, "#e9e4d8"],
-    [52, 41, 15, "#3f7fb5"],
+    [52, 41, 15, materials.limewood],
   ];
   for (let i = 0; i < sides; i++) {
     const mid = ((i + 0.5) / sides) * Math.PI * 2 + angle;
@@ -156,7 +156,7 @@ function stadium(m: MeshBuilder, { x, y, angle }: Landmark) {
       m.quad(ring(i, a0, b0, h0), ring(i + 1, a0, b0, h0), ring(i + 1, a1, b1, h1), ring(i, a1, b1, h1), [-nx * 0.6, 0.8, -ny * 0.6], color);
     }
     m.quad(ring(i, 33, 22, GROUND), ring(i + 1, 33, 22, GROUND), ring(i + 1, 33, 22, 1.2), ring(i, 33, 22, 1.2), [-nx, 0, -ny], palette.concrete);
-    m.quad(ring(i, 54, 43, GROUND), ring(i + 1, 54, 43, GROUND), ring(i + 1, 54, 43, 19), ring(i, 54, 43, 19), [nx, 0, ny], i % 2 ? "#f1ede3" : "#d9d4c7");
+    m.quad(ring(i, 54, 43, GROUND), ring(i + 1, 54, 43, GROUND), ring(i + 1, 54, 43, 19), ring(i, 54, 43, 19), [nx, 0, ny], i % 2 ? materials.limewood : materials.walnut);
     m.quad(ring(i, 54, 43, 19), ring(i + 1, 54, 43, 19), ring(i + 1, 42, 31, 21), ring(i, 42, 31, 21), [0, 1, 0], "#f6f3ec");
     m.quad(ring(i, 54, 43, 18.6), ring(i + 1, 54, 43, 18.6), ring(i + 1, 42, 31, 20.6), ring(i, 42, 31, 20.6), [0, -1, 0], "#c9c4b8");
   }
@@ -164,22 +164,22 @@ function stadium(m: MeshBuilder, { x, y, angle }: Landmark) {
 
 function church(m: MeshBuilder, { x, y, angle }: Landmark) {
   const at = frame(x, y, angle);
-  const [stone, slate] = ["#efe6d3", "#5f6f7c"];
+  const [stone, slate] = [materials.limewood, materials.walnut];
   m.box(x, y, 26, 11, angle, GROUND, 10, stone, stone);
   gable(m, x, y, 26, 11, angle, 10, slate, stone);
   const [cx, cy] = at(4, 0);
   m.box(cx, cy, 8, 20, angle, GROUND, 9.5, stone, slate);
   for (let i = 0; i < 5; i++) {
-    for (const v of [-5.55, 5.55]) m.box(...at(-10 + i * 3, v), 1, 0.12, angle, 3, 7.4, "#6d8fa3");
+    for (const v of [-5.55, 5.55]) m.box(...at(-10 + i * 3, v), 1, 0.12, angle, 3, 7.4, materials.walnut);
   }
   const [tx, ty] = at(-15, 0);
   m.box(tx, ty, 6.5, 6.5, angle, GROUND, 21, stone, stone);
   for (const [u, v, w, d] of [[-18.3, 0, 0.12, 1.8], [-11.7, 0, 0.12, 1.8], [-15, -3.3, 1.8, 0.12], [-15, 3.3, 1.8, 0.12]]) {
-    m.box(...at(u, v), w, d, angle, 15.5, 19, "#4b5964");
+    m.box(...at(u, v), w, d, angle, 15.5, 19, materials.walnut);
   }
   m.prism(tx, ty, 4.6, 0, 21, 36, 8, slate);
-  m.box(tx, ty, 0.2, 0.2, angle, 35.5, 38.5, "#d9b04c");
-  m.box(tx, ty, 0.2, 1.4, angle, 37.2, 37.4, "#d9b04c");
+  m.box(tx, ty, 0.2, 0.2, angle, 35.5, 38.5, materials.walnut);
+  m.box(tx, ty, 0.2, 1.4, angle, 37.2, 37.4, materials.walnut);
 }
 
 function pond(m: MeshBuilder, { x, y, angle }: Landmark) {
@@ -196,7 +196,7 @@ function pond(m: MeshBuilder, { x, y, angle }: Landmark) {
   m.polygon(shore(1.07), GROUND + 0.02, "#e0d0a8");
   m.polygon(shore(1), GROUND + 0.05, palette.water);
   m.box(...at(0, 22), 2, 10, angle, 0.4, 0.6, "#a8784f");
-  for (const [u, v, c] of [[8, 4, "#d6453d"], [-12, -5, "#f2b632"], [-3, 9, "#f7f7f4"]] as [number, number, string][]) {
+  for (const [u, v, c] of [[8, 4, materials.walnut], [-12, -5, materials.limewood], [-3, 9, materials.plaster]] as [number, number, string][]) {
     m.box(...at(u, v), 3, 1.2, angle + u, 0.2, 0.7, c, "#8a6446");
   }
 }

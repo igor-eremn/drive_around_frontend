@@ -1,64 +1,63 @@
-// A handful of inks on white paper.
-export const inks = {
+// What the model is made of. Strong colour is kept for the traffic.
+export const materials = {
   white: "#ffffff",
-  sheet: "#f3f5f4",
-  block: "#e3e7f1",
-  mist: "#c3cbe6",
-  sky: "#8fcdf0",
-  blue: "#5a78dc",
-  ink: "#1f2c75",
-  mint: "#a9e0bf",
-  green: "#3fae7f",
-  lemon: "#ffe98f",
-  yellow: "#ffcf24",
-  blush: "#ffc4cb",
-  pink: "#ff6478",
+  plaster: "#fbfaf8",
+  chalk: "#f0efec",
+  card: "#dfdedb",
+  board: "#c6c4c0",
+  felt: "#aeadaa",
+  graphite: "#3b3d41",
+  limewood: "#dcc19a",
+  walnut: "#ab8155",
+  moss: "#c3cbb4",
+  acrylic: "#adc0c6",
+  frosted: "#dbe4e6",
 };
 
 export const palette = {
-  mat: "#17514f",
-  grass: inks.sheet,
-  lawn: inks.mint,
-  water: inks.sky,
-  bank: inks.mist,
-  pavement: inks.block,
-  curb: inks.mist,
-  plaza: "#eef0f6",
-  street: inks.white,
-  avenue: inks.lemon,
-  boulevard: inks.yellow,
-  highway: inks.blush,
-  paint: inks.mist,
-  centerPaint: inks.blue,
-  concrete: inks.sheet,
-  metal: inks.ink,
-  route: inks.ink,
+  wall: "#c3c6c8",
+  table: "#8b8f92",
+  grass: materials.chalk,
+  lawn: "#d3d8c7",
+  water: materials.acrylic,
+  bank: materials.card,
+  pavement: materials.chalk,
+  curb: materials.card,
+  plaza: materials.card,
+  street: materials.board,
+  avenue: "#bab9b5",
+  boulevard: materials.felt,
+  highway: "#bab9b5",
+  paint: materials.plaster,
+  centerPaint: materials.plaster,
+  concrete: materials.plaster,
+  metal: materials.graphite,
+  plan: "#5d6064",
+  route: "#1b53d9",
   thread: "#f0203c",
 };
 
-/** Wall and roof colours by building style. */
+/** Wall and roof by building style: all plaster, cast in slightly different batches. */
 export const facades: { wall: string; roof: string }[] = [
-  { wall: inks.white, roof: inks.pink },
-  { wall: inks.blush, roof: inks.white },
-  { wall: inks.white, roof: inks.green },
-  { wall: inks.white, roof: inks.blue },
-  { wall: inks.lemon, roof: inks.white },
-  { wall: inks.white, roof: inks.yellow },
+  { wall: materials.plaster, roof: materials.plaster },
+  { wall: materials.chalk, roof: materials.plaster },
+  { wall: materials.plaster, roof: materials.chalk },
+  { wall: "#f6f5f2", roof: "#f6f5f2" },
+  { wall: materials.plaster, roof: materials.plaster },
+  { wall: materials.chalk, roof: materials.chalk },
 ];
-
-export const glassTowers = [inks.sky, inks.mist, inks.mint];
 
 export const lightColors = ["#f0203c", "#ffb400", "#12b76a"];
 
-const spots = Object.values(inks).map((hex) => ({ hex, rgb: channels(hex) }));
+const spots = [...new Set([...Object.values(materials), ...Object.values(palette), "#f6f5f2"])].map((hex) => ({ hex, rgb: channels(hex) }));
 const snapped = new Map<string, string>();
 
 function channels(hex: string) {
   return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 }
 
-/** The closest ink to a colour: the press only has these. */
-export function toInk(hex: string): string {
+/** The closest material to a colour: the model shop only has these. */
+export function toMaterial(hex: string): string {
   let best = snapped.get(hex);
   if (best) return best;
   const [r, g, b] = channels(hex);

@@ -7,7 +7,7 @@ import { playbackOf } from "../net/playback";
 import { selectCar } from "../net/connection";
 import type { Future } from "../net/protocol";
 import { useApp } from "../store";
-import { paper } from "./paper";
+import { model } from "./model";
 
 // Free: drag to pan, scroll to zoom, right-drag to orbit, plus the keyboard.
 // Chase and top follow the selected car.
@@ -67,7 +67,7 @@ export default function CameraRig() {
 
   useFrame(({ camera, gl }, delta) => {
     const { server, splitAt } = useApp.getState();
-    paper.split.value = server?.split ? splitAt * gl.domElement.width : -1;
+    model.split.value = server?.split ? splitAt * gl.domElement.width : -1;
     const dt = Math.min(delta, 0.1);
     const held = keys.current;
     const zooming = (held.has("KeyF") ? 1 : 0) - (held.has("KeyR") ? 1 : 0);

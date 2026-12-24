@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import { Polyline } from "../city/polyline";
 import type { City } from "../city/types";
-import { inks } from "./palette";
+import { materials } from "./palette";
 
-/** Half the printed sheet, in metres. It has six folds across and four down. */
-export const SHEET = { x: 1180, y: 960 };
-export const SHEET_BOTTOM = -6;
+/** Half the wooden base the model stands on, in metres. */
+export const BASE = { x: 1180, y: 960 };
+export const BASE_BOTTOM = -26;
 
 const FONT = '700 72px "Sofia Sans Semi Condensed"';
 const ROW = 96;
@@ -26,8 +26,8 @@ async function lettering(labels: Label[], halo: boolean) {
   ctx.textBaseline = "middle";
   ctx.lineJoin = "round";
   ctx.lineWidth = 14;
-  ctx.strokeStyle = inks.white;
-  ctx.fillStyle = inks.ink;
+  ctx.strokeStyle = materials.plaster;
+  ctx.fillStyle = materials.graphite;
   const boxes = new Map(
     names.map((text, i) => {
       const [x, y] = [(i % COLUMNS) * cell, Math.floor(i / COLUMNS) * ROW];
@@ -96,19 +96,8 @@ export function streetNames(city: City) {
   return lettering(labels, true);
 }
 
-/** The printed margin: grid references and the title. */
-export function marginNotes() {
-  const labels: Label[] = [];
-  const across = (text: string, x: number, y: number, height: number) =>
-    labels.push({ text, path: [x - 600, y, 0, x + 600, y, 0], height });
-  for (let i = 0; i < 6; i++) {
-    const x = -SHEET.x + ((i + 0.5) * SHEET.x) / 3;
-    for (const y of [-SHEET.y + 40, SHEET.y - 40]) if (y < 0 || i > 1) across("ABCDEF"[i], x, y, 44);
-  }
-  for (let i = 0; i < 4; i++) {
-    const y = -SHEET.y + ((i + 0.5) * SHEET.y) / 2;
-    for (const x of [-SHEET.x + 36, SHEET.x - 36]) across(String(i + 1), x, y, 44);
-  }
-  across("DriveAround city map", -SHEET.x + 350, SHEET.y - 48, 72);
-  return lettering(labels, false);
+/** The title, in the corner of the base. */
+export function title() {
+  const [x, y] = [-BASE.x + 250, BASE.y - 40];
+  return lettering([{ text: "DriveAround", path: [x - 600, y, 0, x + 600, y, 0], height: 60 }], false);
 }
