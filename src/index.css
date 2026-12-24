@@ -1,90 +1,284 @@
 @tailwind base;
-@tailwind components;
-@tailwind utilities;
 
-@layer base {
-  html,
-  body,
-  #root {
-    height: 100%;
-  }
-
-  body {
-    margin: 0;
-    font-family: "Sora", "Space Grotesk", system-ui, sans-serif;
-    background: #7ecbff;
-  }
+/* The interface borrows from road signs: white regulatory plates for controls,
+   a green guide sign for the car being followed, Overpass for lettering. */
+:root {
+  --plate: #ffffff;
+  --ink: #17201c;
+  --quiet: #55615b;
+  --green: #00664d;
+  --amber: #ffb81c;
+  font-family: "Overpass", "Highway Gothic", system-ui, sans-serif;
+  color: var(--ink);
 }
 
-@keyframes cloudDriftA {
-  0% {
-    transform: translate3d(-6%, -2%, 0) scale(1);
-    opacity: 0.45;
-  }
-  50% {
-    transform: translate3d(3%, 2%, 0) scale(1.08);
-    opacity: 0.68;
-  }
-  100% {
-    transform: translate3d(-6%, -2%, 0) scale(1);
-    opacity: 0.45;
-  }
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+  background: #cfe6f2;
 }
 
-@keyframes cloudDriftB {
-  0% {
-    transform: translate3d(4%, 0, 0) scale(1);
-    opacity: 0.3;
-  }
-  50% {
-    transform: translate3d(-5%, 3%, 0) scale(1.12);
-    opacity: 0.58;
-  }
-  100% {
-    transform: translate3d(4%, 0, 0) scale(1);
-    opacity: 0.3;
-  }
+.hud {
+  position: fixed;
+  inset: 0;
+  padding: 16px;
+  pointer-events: none;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.hud > *,
+.right > *,
+.bottom > .plate {
+  pointer-events: auto;
+}
+.hud .right,
+.hud .bottom {
+  pointer-events: none;
 }
 
-.sky-gradient {
-  background: linear-gradient(180deg, #8dd6ff 0%, #69bfff 45%, #9fddff 100%);
+.plate {
+  background: var(--plate);
+  border-radius: 8px;
+  /* The inset line every road sign has. */
+  box-shadow:
+    inset 0 0 0 3px var(--plate),
+    inset 0 0 0 5px var(--ink),
+    0 6px 18px rgb(23 32 28 / 0.22);
 }
 
-.sky-cloud {
+.hud button {
+  border-radius: 4px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.hud :is(button, input):focus-visible {
+  outline: 3px solid var(--amber);
+  outline-offset: 2px;
+}
+.hud button:disabled {
+  opacity: 0.4;
+}
+
+.city {
   position: absolute;
-  border-radius: 9999px;
-  background: radial-gradient(circle at 45% 45%, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.15) 70%);
-  filter: blur(22px);
+  top: 16px;
+  left: 16px;
+  width: 232px;
+  padding: 16px 18px;
+}
+.city dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.city dt {
+  color: var(--quiet);
+}
+.city dd {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.disclosure {
+  margin-top: 10px;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.settings {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+.settings label span {
+  display: flex;
+  justify-content: space-between;
+}
+.settings input {
+  accent-color: var(--ink);
+}
+.settings input[type="range"] {
+  width: 100%;
+}
+.settings .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings .solid {
+  padding: 8px;
+  background: var(--ink);
+  color: var(--plate);
 }
 
-.cloud-one {
-  top: -12%;
-  left: -8%;
-  width: 46vw;
-  height: 28vh;
-  animation: cloudDriftA 14s ease-in-out infinite;
+.right {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  gap: 14px;
+  justify-items: end;
+}
+.find {
+  display: flex;
+  gap: 4px;
+  padding: 10px 12px;
+}
+.find input {
+  width: 116px;
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+.find button,
+.bar button {
+  padding: 6px 12px;
+}
+.find button:not(:disabled):hover,
+.bar button:hover {
+  background: #e8ebe6;
 }
 
-.cloud-two {
-  top: 8%;
-  right: -10%;
-  width: 40vw;
-  height: 24vh;
-  animation: cloudDriftB 18s ease-in-out infinite;
+.sign {
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  color: #fff;
+}
+.sign header {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  padding: 0 10px;
+}
+.sign .tab,
+.sign header button {
+  background: var(--green);
+  padding: 5px 14px 3px;
+  border-radius: 8px 8px 0 0;
+  font-weight: 700;
+}
+.sign header button {
+  padding: 7px 9px;
+}
+.sign header svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  stroke-width: 2.6;
+}
+.sign .panel {
+  padding: 18px 20px 16px;
+  border-radius: 12px;
+  background: var(--green);
+  box-shadow:
+    inset 0 0 0 4px var(--green),
+    inset 0 0 0 7px #fff,
+    0 8px 22px rgb(23 32 28 / 0.28);
+}
+.sign .where {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 6px;
+  font-size: 25px;
+  line-height: 1.15;
+}
+.sign .where strong {
+  font-weight: 700;
+}
+.sign .where strong + strong {
+  white-space: nowrap;
+}
+.sign p {
+  font-variant-numeric: tabular-nums;
+}
+.sign .cameras {
+  display: flex;
+  gap: 4px;
+  margin: 12px 0 0 -10px;
+}
+.sign .cameras button {
+  padding: 4px 10px 2px;
+}
+.sign .cameras button:hover {
+  background: rgb(255 255 255 / 0.16);
+}
+.sign .cameras button[aria-pressed="true"] {
+  background: #fff;
+  color: var(--green);
 }
 
-.cloud-three {
-  bottom: 6%;
-  left: 16%;
-  width: 52vw;
-  height: 30vh;
-  animation: cloudDriftA 22s ease-in-out infinite;
+.bottom {
+  position: absolute;
+  inset: auto 16px 16px;
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+}
+.bar .play {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 92px;
+}
+.bar svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+.speeds {
+  display: flex;
+  gap: 2px;
+}
+.bar button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--plate);
+}
+.hint {
+  padding: 4px 12px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.8);
+  text-align: center;
+}
+.notice {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  padding: 18px 24px;
+  transform: translate(-50%, -50%);
+  font-weight: 700;
 }
 
-.cloud-four {
-  bottom: -14%;
-  right: 4%;
-  width: 38vw;
-  height: 24vh;
-  animation: cloudDriftB 16s ease-in-out infinite;
+@media (max-width: 720px) {
+  .hud {
+    font-size: 14px;
+  }
+  .city {
+    top: auto;
+    bottom: 84px;
+    width: 196px;
+    padding: 12px 14px;
+  }
+  .hint {
+    display: none;
+  }
+  .bar {
+    gap: 2px;
+    padding: 8px;
+  }
+  .bar button {
+    padding: 6px 9px;
+  }
+  .bar .play {
+    min-width: 0;
+  }
+  .right {
+    left: 16px;
+  }
 }
