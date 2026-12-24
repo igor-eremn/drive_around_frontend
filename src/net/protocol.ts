@@ -21,6 +21,8 @@ export type Stats = {
 export type CarDetail = {
   id: number;
   kind: number;
+  /** Bus line, or 0. */
+  line: number;
   parked: boolean;
   street: string;
   target: string;

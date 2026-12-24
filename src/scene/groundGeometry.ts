@@ -1,5 +1,6 @@
 import { LANE_WIDTH, Polyline } from "../city/polyline";
 import type { City, Road } from "../city/types";
+import { addRoadDetails } from "./detailGeometry";
 import { MeshBuilder } from "./meshBuilder";
 import { palette } from "./palette";
 
@@ -116,6 +117,8 @@ export function buildMarkings(city: City) {
     m.box(x - cos * 3.7, y - sin * 3.7, 0.12, 2.3, heading, lift - 0.01, lift, palette.paint);
   }
 
+  addRoadDetails(m, city, lift);
+
   for (const link of city.links) {
     if (!city.junctions[link.node].signal) continue;
     const line = new Polyline(link.path);
@@ -174,7 +177,7 @@ export function buildStructures(city: City) {
       const clear = streets.every(({ road: r, line: l }) => l.distanceTo(p.x, p.y) > r.halfWidth + 1.5);
       if (p.z < 2.5 || !clear) continue;
       const angle = Math.atan2(-p.rx, p.ry);
-      m.box(p.x, p.y, 1.6, Math.max(1.6, road.halfWidth * 0.7), angle, 0, p.z - 1.6, palette.concrete, palette.concrete, false, 0.7);
+      m.box(p.x, p.y, 1.6, Math.max(1.6, road.halfWidth * 0.7), angle, 0, p.z - 1.6, palette.concrete, palette.concrete, "none", 0.7);
       m.box(p.x, p.y, 2, road.halfWidth * 1.8, angle, p.z - 1.8, p.z - 0.6, palette.concrete);
     }
   }

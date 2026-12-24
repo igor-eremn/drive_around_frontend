@@ -3,6 +3,7 @@ import { useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import type { City } from "../city/types";
 import { buildBuildings, buildingMaterial } from "./buildingGeometry";
+import { buildDetails } from "./detailGeometry";
 import { buildGround, buildMarkings, buildStructures } from "./groundGeometry";
 import { MeshBuilder } from "./meshBuilder";
 import { seeded } from "./palette";
@@ -16,6 +17,7 @@ export default function CityMesh({ city }: { city: City }) {
       ground: buildGround(city),
       markings: buildMarkings(city),
       structures: buildStructures(city),
+      details: buildDetails(city),
       buildings: buildBuildings(city),
       facade: buildingMaterial(),
       trees: buildTrees(city),
@@ -27,7 +29,7 @@ export default function CityMesh({ city }: { city: City }) {
     get().gl.shadowMap.needsUpdate = true;
     return () => {
       built.trees.dispose();
-      for (const part of [built.ground, built.markings, built.structures, built.buildings, built.facade]) part.dispose();
+      for (const part of [built.ground, built.markings, built.structures, built.details, built.buildings, built.facade]) part.dispose();
     };
   }, [get, built]);
 
@@ -40,6 +42,9 @@ export default function CityMesh({ city }: { city: City }) {
         <meshLambertMaterial vertexColors polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} />
       </mesh>
       <mesh geometry={built.structures} castShadow receiveShadow>
+        <meshLambertMaterial vertexColors />
+      </mesh>
+      <mesh geometry={built.details} castShadow receiveShadow>
         <meshLambertMaterial vertexColors />
       </mesh>
       <mesh geometry={built.buildings} material={built.facade} castShadow receiveShadow />

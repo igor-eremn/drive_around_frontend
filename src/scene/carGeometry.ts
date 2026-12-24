@@ -1,21 +1,33 @@
 import { MeshBuilder, type P3 } from "./meshBuilder";
 
-// Car bodies point along +x with their center at the origin. White parts take
-// the instance's paint colour; darker parts stay dark.
+// Bodies point along +x with their center at the origin. White parts take the
+// instance's paint colour; darker parts stay dark.
 
-export type CarShape = { length: number; width: number };
+export type CarShape = { name: string; length: number; width: number; paint: string[] };
 
-/** Must match the lengths in the backend's sim/car.go. */
+const everyday = ["#f7f7f4", "#c9ced3", "#3f4750", "#d6453d", "#2f6fb3", "#6d8f7a", "#2f9c8c", "#a9553c"];
+
+/** In the backend's order, with the lengths from its sim/car.go. */
 export const carShapes: CarShape[] = [
-  { length: 4.4, width: 1.85 },
-  { length: 4.7, width: 1.95 },
-  { length: 5.2, width: 2.0 },
-  { length: 6.8, width: 2.3 },
+  { name: "Sedan", length: 4.4, width: 1.85, paint: everyday },
+  { name: "SUV", length: 4.7, width: 1.95, paint: everyday },
+  { name: "Van", length: 5.2, width: 2.0, paint: ["#f7f7f4", "#f7f7f4", "#c9ced3", "#2f6fb3", "#d6453d"] },
+  { name: "Truck", length: 6.8, width: 2.3, paint: ["#d6453d", "#2f6fb3", "#f7f7f4", "#2f9c8c", "#e8803a"] },
+  { name: "Hatchback", length: 3.9, width: 1.78, paint: ["#f7f7f4", "#e8803a", "#7fb7c9", "#d6453d", "#8fbf6a", "#3f4750", "#f0d9a8"] },
+  { name: "Pickup", length: 5.4, width: 2.0, paint: ["#3f4750", "#a9553c", "#f7f7f4", "#4f6d8a", "#6d7a4a"] },
+  { name: "Sports car", length: 4.3, width: 1.9, paint: ["#e02b20", "#f28a1c", "#1f5fd0", "#1f2428", "#f7f7f4"] },
+  { name: "Taxi", length: 4.5, width: 1.85, paint: ["#ffc21a"] },
+  { name: "Motorbike", length: 2.2, width: 0.75, paint: ["#e02b20", "#1f5fd0", "#1f2428", "#2f9c8c"] },
+  { name: "Bus", length: 11, width: 2.55, paint: ["#c8322b"] },
 ];
+export const MOTORBIKE = 8;
 
 const PAINT = "#ffffff";
 const GLASS = "#26333d";
 const TIRE = "#1c1f22";
+const TRIM = "#2b3136";
+const HUB = "#b4bac0";
+const LIGHT = "#fff6d8";
 
 type Slab = { x0: number; x1: number; w: number; h: number };
 
@@ -40,36 +52,124 @@ export function buildCar(kind: number) {
   const { length, width: w } = carShapes[kind];
   const [back, front] = [-length / 2, length / 2];
 
-  for (const x of [back + length * 0.2, front - length * 0.19]) {
-    for (const side of [-1, 1]) m.box(x, side * (w / 2 - 0.12), 0.66, 0.26, 0, 0.02, 0.66, TIRE);
+  if (kind === MOTORBIKE) {
+    motorbike(m);
+    return m.build();
   }
-  const body = (x0: number, x1: number, low: number, high: number, color = PAINT) =>
-    tapered(m, { x0, x1, w: w - 0.06, h: low }, { x0: x0 + 0.06, x1: x1 - 0.1, w: w - 0.14, h: high }, color, color);
-  const cabin = (x0: number, x1: number, lean: number, low: number, high: number) => {
-    tapered(m, { x0, x1, w: w - 0.2, h: low }, { x0: x0 + lean * 0.6, x1: x1 - lean, w: w - 0.5, h: high }, GLASS, PAINT);
+
+  const wheels = (radius: number, ...at: number[]) => {
+    for (const x of at) for (const side of [-1, 1]) m.wheel(x, side * (w / 2 - 0.1), radius, 0.24, TIRE, HUB);
+  };
+  // Lower body with a shoulder line, then a lower hood or deck on top.
+  const body = (x0: number, x1: number, low: number, high: number) =>
+    tapered(m, { x0, x1, w: w - 0.04, h: low }, { x0: x0 + 0.06, x1: x1 - 0.12, w: w - 0.16, h: high }, PAINT, PAINT);
+  const cabin = (x0: number, x1: number, rake: number, tail: number, low: number, high: number) => {
+    tapered(m, { x0, x1, w: w - 0.2, h: low }, { x0: x0 + tail, x1: x1 - rake, w: w - 0.5, h: high }, GLASS, PAINT);
+    // The pillar between the doors.
+    const mid = (x0 + tail + x1 - rake) / 2;
+    tapered(m, { x0: mid - 0.05, x1: mid + 0.05, w: w - 0.18, h: low }, { x0: mid - 0.05, x1: mid + 0.05, w: w - 0.48, h: high }, PAINT, PAINT);
+  };
+  const face = (h: number, mirrorAt: number, mirrorHeight: number) => {
+    for (const side of [-1, 1]) {
+      m.box(front - 0.07, side * (w / 2 - 0.34), 0.12, 0.36, 0, h, h + 0.17, LIGHT);
+      m.box(mirrorAt, side * (w / 2 + 0.06), 0.14, 0.2, 0, mirrorHeight, mirrorHeight + 0.16, TRIM);
+    }
+    m.box(front - 0.02, 0, 0.1, w - 1.05, 0, h - 0.08, h + 0.1, TRIM); // grille
+    m.box(front - 0.03, 0, 0.14, w - 0.14, 0, h - 0.3, h - 0.16, TRIM); // bumpers
+    m.box(back + 0.03, 0, 0.14, w - 0.14, 0, h - 0.3, h - 0.16, TRIM);
   };
 
-  switch (kind) {
-    case 0: // sedan
-      body(back, front, 0.28, 0.86);
-      cabin(back + 0.55, front - 1.05, 0.75, 0.86, 1.42);
+  switch (carShapes[kind].name) {
+    case "Sedan":
+    case "Taxi":
+      wheels(0.33, back + 0.85, front - 0.82);
+      body(back, front, 0.24, 0.86);
+      cabin(back + 0.55, front - 1.05, 0.75, 0.5, 0.86, 1.42);
+      face(0.56, front - 1.45, 0.88);
+      if (carShapes[kind].name === "Taxi") {
+        m.box(-0.2, 0, 0.3, 0.8, 0, 1.42, 1.62, "#fffbe8");
+        for (let i = 0; i < 8; i++) {
+          // Checkered band along the doors.
+          for (const side of [-1, 1]) m.box(-1.1 + i * 0.3, side * (w / 2 - 0.045), 0.15, 0.05, 0, i % 2 ? 0.62 : 0.72, i % 2 ? 0.72 : 0.82, TRIM);
+        }
+      }
       break;
-    case 1: // SUV
-      body(back, front, 0.34, 1.02);
-      cabin(back + 0.12, front - 1.15, 0.6, 1.02, 1.74);
+    case "SUV":
+      wheels(0.38, back + 0.9, front - 0.88);
+      body(back, front, 0.32, 1.02);
+      cabin(back + 0.12, front - 1.15, 0.6, 0.25, 1.02, 1.7);
+      for (const side of [-1, 1]) m.box(-0.5, side * 0.62, 2, 0.06, 0, 1.7, 1.78, TRIM); // roof rails
+      face(0.68, front - 1.5, 1.05);
       break;
-    case 2: // van
-      body(back, front, 0.3, 1.1);
-      cabin(front - 2.2, front - 0.5, 0.7, 1.1, 1.95);
-      body(back + 0.02, front - 1.75, 1.05, 2.1);
+    case "Hatchback":
+      wheels(0.32, back + 0.62, front - 0.72);
+      body(back, front, 0.24, 0.88);
+      cabin(back + 0.1, front - 0.85, 0.72, 0.3, 0.88, 1.5);
+      face(0.56, front - 1.25, 0.9);
       break;
-    default: // truck: painted cab, pale box
-      body(front - 1.9, front, 0.35, 1.3);
-      cabin(front - 1.85, front - 0.15, 0.45, 1.3, 2.2);
-      m.box(-0.95, 0, length - 2, w - 0.02, 0, 0.6, 2.75, "#e9e6dd");
-      m.box(-0.95, 0, length - 2, w - 0.6, 0, 0.3, 0.6, TIRE);
+    case "Sports car":
+      wheels(0.34, back + 0.8, front - 0.85);
+      body(back, front, 0.18, 0.7);
+      cabin(back + 0.75, front - 1.35, 0.85, 0.9, 0.7, 1.16);
+      m.box(back + 0.16, 0, 0.3, w - 0.2, 0, 0.92, 0.98, TRIM); // spoiler
+      for (const side of [-1, 1]) m.box(back + 0.16, side * 0.6, 0.1, 0.06, 0, 0.68, 0.92, TRIM);
+      face(0.42, front - 1.75, 0.72);
+      break;
+    case "Pickup":
+      wheels(0.4, back + 1.05, front - 0.98);
+      body(back, front, 0.36, 0.94);
+      cabin(-0.55, front - 1.3, 0.55, 0.08, 0.94, 1.72);
+      m.box(back + 0.98, 0, 1.75, w - 0.5, 0, 0.9, 0.96, TRIM); // open bed
+      for (const side of [-1, 1]) m.box(back + 1, side * (w / 2 - 0.15), 1.95, 0.12, 0, 0.9, 1.16, PAINT);
+      m.box(back + 0.1, 0, 0.1, w - 0.2, 0, 0.9, 1.16, PAINT);
+      face(0.68, front - 1.65, 1);
+      break;
+    case "Van":
+      wheels(0.36, back + 0.95, front - 0.85);
+      body(back, front, 0.28, 1.1);
+      cabin(front - 2.2, front - 0.5, 0.75, 0, 1.1, 1.95);
+      tapered(m, { x0: back + 0.02, x1: front - 1.8, w: w - 0.1, h: 1.05 }, { x0: back + 0.1, x1: front - 1.85, w: w - 0.24, h: 2.12 }, PAINT, PAINT);
+      face(0.62, front - 1, 1.15);
+      break;
+    case "Truck":
+      wheels(0.46, back + 1.3, front - 1.05);
+      body(front - 1.9, front, 0.4, 1.3);
+      cabin(front - 1.85, front - 0.15, 0.4, 0.05, 1.3, 2.2);
+      m.box(-0.95, 0, length - 2, w - 0.02, 0, 0.8, 2.85, "#e9e6dd");
+      m.box(-0.95, 0, length - 1.98, w, 0, 1.5, 1.85, PAINT); // livery band
+      m.box(-0.95, 0, length - 2.2, w - 0.9, 0, 0.5, 0.8, TRIM);
+      face(0.72, front - 0.5, 1.5);
+      break;
+    default: // bus
+      wheels(0.5, back + 2.6, front - 2.4);
+      m.box(0, 0, length, w, 0, 0.36, 1.2, PAINT);
+      m.box(0, 0, length - 0.06, w - 0.06, 0, 1.2, 2.35, GLASS);
+      m.box(0, 0, length, w, 0, 2.35, 2.85, PAINT, "#ece8de");
+      for (let x = back + 1.4; x < front - 1; x += 1.5) m.box(x, 0, 0.12, w - 0.02, 0, 1.2, 2.35, PAINT);
+      m.box(0, 0, length + 0.02, w + 0.02, 0, 0.92, 1.06, "#ece8de"); // stripe
+      m.box(front, 0, 0.06, 1.5, 0, 2.42, 2.72, "#ffb81c"); // destination sign
+      for (const x of [front - 1.05, 0.4]) m.box(x, w / 2, 0.95, 0.05, 0, 0.45, 2.3, "#54646f"); // doors on the curb side
+      m.box(-2, 0, 2.4, 1.5, 0, 2.85, 3.08, "#d8d4ca");
+      face(0.66, front - 0.05, 1.9);
   }
-  // Headlights
-  for (const side of [-1, 1]) m.box(front - 0.05, side * (w / 2 - 0.35), 0.08, 0.32, 0, 0.55, 0.72, "#fff6d8");
   return m.build();
+}
+
+function motorbike(m: MeshBuilder) {
+  for (const x of [-0.72, 0.74]) {
+    m.wheel(x, 0.05, 0.31, 0.12, TIRE, HUB);
+    m.wheel(x, -0.05, 0.31, 0.12, TIRE, HUB);
+  }
+  m.box(0, 0, 0.75, 0.3, 0, 0.3, 0.62, TRIM);
+  tapered(m, { x0: -0.1, x1: 0.62, w: 0.34, h: 0.6 }, { x0: 0, x1: 0.45, w: 0.24, h: 0.88 }, PAINT, PAINT);
+  m.box(-0.45, 0, 0.75, 0.28, 0, 0.66, 0.78, TRIM);
+  m.box(0.55, 0, 0.08, 0.7, 0, 0.98, 1.05, TRIM); // handlebar
+  m.box(0.78, 0, 0.1, 0.2, 0, 0.72, 0.9, LIGHT);
+  // Rider, leaning forward a little.
+  tapered(m, { x0: -0.42, x1: -0.08, w: 0.42, h: 0.78 }, { x0: -0.18, x1: 0.12, w: 0.46, h: 1.36 }, "#3b4a5c", "#3b4a5c");
+  for (const side of [-1, 1]) {
+    m.box(0.02, side * 0.2, 0.5, 0.14, 0, 0.62, 0.8, "#2c3440");
+    m.box(0.3, side * 0.27, 0.5, 0.1, 0, 1.02, 1.14, "#3b4a5c");
+  }
+  m.prism(0.04, 0, 0.16, 0.13, 1.38, 1.66, 8, PAINT);
 }

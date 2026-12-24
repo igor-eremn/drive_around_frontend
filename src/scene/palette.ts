@@ -26,7 +26,7 @@ export const facades: { wall: string; roof: string }[] = [
   { wall: "#f6f1e8", roof: "#7d858c" },
 ];
 
-export const carPaint = ["#f7f7f4", "#c9ced3", "#3f4750", "#d6453d", "#2f6fb3", "#f2b632", "#2f9c8c", "#e8803a"];
+export const glassTowers = ["#9cc3cf", "#a9b9ca", "#93b8b1"];
 
 export const lightColors = ["#f0342b", "#ffb81c", "#22c26b"];
 

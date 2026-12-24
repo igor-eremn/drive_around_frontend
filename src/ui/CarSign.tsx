@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { selectCar } from "../net/connection";
+import { carShapes } from "../scene/carGeometry";
 import { useApp, type CameraMode } from "../store";
 
-const KINDS = ["Sedan", "SUV", "Van", "Truck"];
 const CAMERAS: [CameraMode, string][] = [
   ["free", "Free"],
   ["chase", "Chase"],
@@ -63,7 +63,8 @@ export function CarSign() {
     <section className="sign" aria-label={`Car ${selected + 1}`}>
       <header>
         <span className="tab">
-          {car ? KINDS[car.kind] : "Car"} {selected + 1}
+          {car ? carShapes[car.kind].name : "Car"} {selected + 1}
+          {car && car.line > 0 && `, line ${car.line}`}
         </span>
         <button type="button" onClick={() => selectCar(null)} aria-label="Stop following">
           <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -79,7 +80,9 @@ export function CarSign() {
               {!car.parked && <strong>{distance(car.distance)}</strong>}
             </div>
             {car.parked ? (
-              <p>Parked, leaves in {duration(car.seconds)}</p>
+              <p>
+                {car.line > 0 ? "At the stop" : "Parked"}, leaves in {duration(car.seconds)}
+              </p>
             ) : (
               <>
                 <p>

@@ -27,7 +27,7 @@ use another address, set `VITE_BACKEND_WS_URL` (default `ws://localhost:8080/ws`
 |---|---|
 | `src/net/` | Connection, message decoding, and smooth playback between server frames |
 | `src/city/` | Types for the city, and paths sampled by distance |
-| `src/scene/` | Everything in 3D. `*Geometry.ts` files build meshes; `.tsx` files show them |
+| `src/scene/` | Everything in 3D. `*Geometry.ts` files build meshes; `.tsx` files show them. `Life.tsx` moves the pedestrians and boats |
 | `src/ui/` | Panels |
 | `src/store.ts` | Shared state. Car positions stay out of it: they change every frame |
 

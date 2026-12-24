@@ -24,6 +24,8 @@ export function placeTrees(city: City): Tree[] {
 
   const plant = (x: number, y: number, size: number) => {
     if (raised.some((r) => r.line.distanceTo(x, y) < r.clear)) return;
+    if (city.landmarks.some((l) => Math.hypot(l.x - x, l.y - y) < l.radius + 2)) return;
+    if (city.stops.some(([sx, sy]) => Math.hypot(sx - x, sy - y) < 19)) return;
     trees.push([x, y, size]);
   };
 
@@ -55,13 +57,13 @@ export function placeTrees(city: City): Tree[] {
     }
   }
 
-  for (let grove = 0; grove < 90; grove++) {
+  for (let grove = 0; grove < 110; grove++) {
     const angle = random() * Math.PI * 2;
     const reach = 1 + random() * 0.55;
-    const [gx, gy] = [Math.cos(angle) * 1060 * reach, Math.sin(angle) * 860 * reach];
+    const [gx, gy] = [Math.cos(angle) * 1290 * reach, Math.sin(angle) * 1020 * reach];
     for (let i = 0; i < 14; i++) {
       const [x, y] = [gx + (random() - 0.5) * 90, gy + (random() - 0.5) * 90];
-      if (river.distanceTo(x, y) > city.river.width / 2 + 5 && (Math.abs(x) > 860 || Math.abs(y) > 665)) {
+      if (river.distanceTo(x, y) > city.river.width / 2 + 5 && (Math.abs(x) > 1060 || Math.abs(y) > 815)) {
         plant(x, y, 1 + random() * 0.9);
       }
     }

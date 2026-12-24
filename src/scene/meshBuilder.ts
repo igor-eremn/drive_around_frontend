@@ -2,6 +2,10 @@ import * as THREE from "three";
 import type { Polyline } from "../city/polyline";
 
 export type P3 = [x: number, height: number, y: number];
+export type Windows = "none" | "grid" | "glass";
+
+/** Added to a wall's u coordinate to ask the shader for a glass curtain wall. */
+export const GLASS_WALL = 1000;
 
 /**
  * Collects flat-shaded, vertex-coloured faces into one geometry, so the whole
@@ -38,13 +42,12 @@ export class MeshBuilder {
    * A face with corners in order and an outward normal. `shade` darkens the
    * first two corners; `size` gives walls their window grid, in metres.
    */
-  quad(a: P3, b: P3, c: P3, d: P3, n: P3, color: string, shade = 1, size?: [width: number, bottom: number, top: number]) {
+  quad(a: P3, b: P3, c: P3, d: P3, n: P3, color: string, shade = 1, size?: [width: number, bottom: number, top: number, start?: number]) {
     const i = this.position.length / 3;
-    const [w, v0, v1] = size ?? [-1, -1, -1];
-    const u0 = size ? 0 : -1;
+    const [w, v0, v1, u0 = 0] = size ?? [0, -1, -1, -1];
     this.vertex(a, n, color, shade, u0, v0);
-    this.vertex(b, n, color, shade, w, v0);
-    this.vertex(c, n, color, 1, w, v1);
+    this.vertex(b, n, color, shade, u0 + w, v0);
+    this.vertex(c, n, color, 1, u0 + w, v1);
     this.vertex(d, n, color, 1, u0, v1);
     this.triangle(i, i + 1, i + 2, n);
     this.triangle(i, i + 2, i + 3, n);
@@ -115,7 +118,7 @@ export class MeshBuilder {
   }
 
   /** An upright box. `windows` puts a window grid on its walls. */
-  box(x: number, y: number, w: number, d: number, angle: number, bottom: number, top: number, wall: string, roof = wall, windows = false, shade = 1) {
+  box(x: number, y: number, w: number, d: number, angle: number, bottom: number, top: number, wall: string, roof = wall, windows: Windows = "none", shade = 1) {
     const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
     const at = (u: number, v: number, h: number): P3 => [x + u * cos - v * sin, h, y + u * sin + v * cos];
     const [hw, hd] = [w / 2, d / 2];
@@ -127,9 +130,38 @@ export class MeshBuilder {
     ];
     for (const [u0, v0, u1, v1, nu, nv, width] of sides) {
       this.quad(at(u0, v0, bottom), at(u1, v1, bottom), at(u1, v1, top), at(u0, v0, top),
-        [nu * cos - nv * sin, 0, nu * sin + nv * cos], wall, shade, windows ? [width, bottom, top] : undefined);
+        [nu * cos - nv * sin, 0, nu * sin + nv * cos], wall, shade, windows === "none" ? undefined : [width, bottom, top, windows === "glass" ? GLASS_WALL : 0]);
     }
     this.quad(at(-hw, -hd, top), at(hw, -hd, top), at(hw, hd, top), at(-hw, hd, top), [0, 1, 0], roof);
+  }
+
+  /** An upright round shape; different radii make cones and bowls. */
+  prism(x: number, y: number, r0: number, r1: number, bottom: number, top: number, sides: number, color: string, cap = color) {
+    const ring = (i: number, r: number, h: number): P3 => [x + r * Math.cos((i / sides) * Math.PI * 2), h, y + r * Math.sin((i / sides) * Math.PI * 2)];
+    const lean = Math.hypot(top - bottom, r0 - r1);
+    for (let i = 0; i < sides; i++) {
+      const mid = ((i + 0.5) / sides) * Math.PI * 2;
+      const n: P3 = [(Math.cos(mid) * (top - bottom)) / lean, (r0 - r1) / lean, (Math.sin(mid) * (top - bottom)) / lean];
+      this.quad(ring(i, r0, bottom), ring(i + 1, r0, bottom), ring(i + 1, r1, top), ring(i, r1, top), n, color);
+      if (r1 > 0) this.tri([x, top, y], ring(i, r1, top), ring(i + 1, r1, top), [0, 1, 0], cap);
+    }
+  }
+
+  /** A wheel standing on the ground, with a lighter hub on its outer side. */
+  wheel(x: number, y: number, radius: number, thick: number, tire: string, hub: string) {
+    const sides = 9;
+    const outer = Math.sign(y) || 1;
+    const at = (i: number, r: number, v: number): P3 => {
+      const a = (i / sides) * Math.PI * 2;
+      return [x + r * Math.cos(a), radius + r * Math.sin(a), v];
+    };
+    const [inside, outside] = [y - (outer * thick) / 2, y + (outer * thick) / 2];
+    for (let i = 0; i < sides; i++) {
+      const a = ((i + 0.5) / sides) * Math.PI * 2;
+      this.quad(at(i, radius, inside), at(i + 1, radius, inside), at(i + 1, radius, outside), at(i, radius, outside), [Math.cos(a), Math.sin(a), 0], tire);
+      this.tri([x, radius, outside], at(i, radius, outside), at(i + 1, radius, outside), [0, 0, outer], tire);
+      this.tri([x, radius, outside + outer * 0.01], at(i, radius * 0.55, outside + outer * 0.01), at(i + 1, radius * 0.55, outside + outer * 0.01), [0, 0, outer], hub);
+    }
   }
 
   build(): THREE.BufferGeometry {

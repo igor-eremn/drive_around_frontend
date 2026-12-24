@@ -14,10 +14,19 @@ export type Road = {
   parking: boolean;
 };
 
-export type Link = { road: number; node: number; phase: number; path: number[]; width: number };
+export type Link = { road: number; node: number; phase: number; path: number[]; width: number; turns: number[] };
 export type Junction = { id: number; outline: number[]; signal: boolean };
 export type Area = { kind: "pavement" | "park" | "plaza"; outline: number[] };
 export type Building = [x: number, y: number, w: number, d: number, angle: number, floors: number, style: number];
+
+export type Landmark = {
+  kind: "stadium" | "church" | "pond" | "wheel" | "fountain";
+  x: number;
+  y: number;
+  angle: number;
+  radius: number;
+};
+export type Place = [x: number, y: number, heading: number];
 
 export type City = {
   river: { path: number[]; width: number };
@@ -26,6 +35,8 @@ export type City = {
   links: Link[];
   areas: Area[];
   buildings: Building[];
-  spots: [x: number, y: number, heading: number][];
+  landmarks: Landmark[];
+  spots: Place[];
+  stops: Place[];
   kinds: number[];
 };

@@ -12,8 +12,8 @@ import { useApp } from "../store";
 
 const MIN_DISTANCE = 14;
 const MAX_DISTANCE = 1500;
-const HALF_WIDTH = 900; // how far the camera's focus may leave the center
-const HALF_HEIGHT = 700;
+const HALF_WIDTH = 1080; // how far the camera's focus may leave the center
+const HALF_HEIGHT = 850;
 const PICK_RADIUS = 26; // pixels
 
 const PAN: Record<string, [right: number, forward: number]> = {

@@ -4,9 +4,9 @@ import * as THREE from "three";
 import type { City } from "../city/types";
 import { playback } from "../net/playback";
 import { Flag } from "../net/protocol";
+import { paintMaterial } from "./paintMaterial";
 import { useApp } from "../store";
-import { buildCar, carShapes } from "./carGeometry";
-import { carPaint } from "./palette";
+import { buildCar, carShapes, MOTORBIKE } from "./carGeometry";
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const TAIL_OFF = new THREE.Color("#7a1712");
@@ -21,6 +21,7 @@ class CarMeshes {
   private readonly shadows: THREE.InstancedMesh;
   private readonly kinds: number[];
   private readonly slot: number[] = []; // index within its kind's mesh
+  private drawn = -1;
 
   private readonly matrix = new THREE.Matrix4();
   private readonly part = new THREE.Matrix4();
@@ -32,10 +33,10 @@ class CarMeshes {
     const used = carShapes.map(() => 0);
     for (const kind of kinds) this.slot.push(used[kind]++);
 
-    const paint = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const paint = paintMaterial();
     this.bodies = carShapes.map((_, kind) => new THREE.InstancedMesh(buildCar(kind), paint, used[kind]));
     const color = new THREE.Color();
-    kinds.forEach((kind, id) => this.bodies[kind].setColorAt(this.slot[id], color.set(carPaint[(id * 5 + (id >> 3)) % carPaint.length])));
+    kinds.forEach((kind, id) => this.bodies[kind].setColorAt(this.slot[id], color.set(paintFor(kind, this.slot[id]))));
 
     // Unit-width pair of lamps, stretched to each car.
     const lamps = new THREE.BufferGeometry();
@@ -65,36 +66,34 @@ class CarMeshes {
       mesh.receiveShadow = this.bodies.includes(mesh);
       this.group.add(mesh);
     }
-    for (let id = 0; id < kinds.length; id++) this.hide(id);
   }
 
-  private hide(id: number) {
-    this.bodies[this.kinds[id]].setMatrixAt(this.slot[id], HIDDEN);
-    this.tails.setMatrixAt(id, HIDDEN);
-    this.blinkers.setMatrixAt(id, HIDDEN);
-    this.shadows.setMatrixAt(id, HIDDEN);
+  /** Draws only the first cars. Slots are handed out in car order, so this is a count per mesh. */
+  private show(count: number) {
+    this.drawn = count;
+    this.bodies.forEach((mesh, kind) => (mesh.count = this.kinds.slice(0, count).filter((k) => k === kind).length));
+    for (const mesh of [this.tails, this.blinkers, this.shadows]) mesh.count = count;
   }
 
   update(time: number) {
     const { poses, flags, count } = playback;
     const blinkOn = time % 0.8 < 0.45;
-    for (let id = 0; id < this.kinds.length; id++) {
-      if (id >= count) {
-        this.hide(id);
-        continue;
-      }
+    if (count !== this.drawn) this.show(count);
+    for (let id = 0; id < count; id++) {
       const k = id * 4;
       const { length, width } = carShapes[this.kinds[id]];
       this.matrix.makeRotationFromEuler(this.euler.set(0, -poses[k + 3], 0)).setPosition(poses[k], poses[k + 2] + 0.02, poses[k + 1]);
       this.bodies[this.kinds[id]].setMatrixAt(this.slot[id], this.matrix);
 
-      this.offset.makeScale(1, 1, width).setPosition(-length / 2 + 0.02, 0.72, 0);
+      const bike = this.kinds[id] === MOTORBIKE; // one tail light, and indicators on stalks
+      this.offset.makeScale(1, 1, bike ? 0.22 : width).setPosition(-length / 2 + 0.02, 0.72, 0);
       this.tails.setMatrixAt(id, this.part.multiplyMatrices(this.matrix, this.offset));
       this.tails.setColorAt(id, flags[id] & Flag.braking ? TAIL_ON : TAIL_OFF);
 
       const side = flags[id] & Flag.left ? -1 : flags[id] & Flag.right ? 1 : 0;
       if (side !== 0 && blinkOn) {
-        this.offset.makeScale(length + 0.06, 1, 1).setPosition(0, 0.66, side * (width / 2 - 0.13));
+        if (bike) this.offset.makeScale(0.12, 0.6, 0.5).setPosition(-0.85, 0.75, side * 0.2);
+        else this.offset.makeScale(length + 0.06, 1, 1).setPosition(0, 0.66, side * (width / 2 - 0.13));
         this.blinkers.setMatrixAt(id, this.part.multiplyMatrices(this.matrix, this.offset));
       } else {
         this.blinkers.setMatrixAt(id, HIDDEN);
@@ -114,6 +113,11 @@ class CarMeshes {
       mesh.dispose();
     }
   }
+}
+
+function paintFor(kind: number, nth: number) {
+  const { paint } = carShapes[kind];
+  return paint[(nth * 5 + (nth >> 3)) % paint.length];
 }
 
 function softSquare() {
