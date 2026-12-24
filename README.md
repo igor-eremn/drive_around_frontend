@@ -1,73 +1,38 @@
-# React + TypeScript + Vite
+# DriveAround frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The 3D view and controls for [DriveAround](https://github.com/igor-eremn/drive_around). React,
+TypeScript, Three.js through react-three-fiber, and zustand.
 
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm install
+npm run dev
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+It needs the [backend](https://github.com/igor-eremn/drive_around_backend) running on port 8080. To
+use another address, set `VITE_BACKEND_WS_URL` (default `ws://localhost:8080/ws`).
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Controls
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+| Input | Action |
+|---|---|
+| Click a car | Follow it |
+| Drag, WASD or arrows | Move |
+| Scroll, or R and F | Zoom |
+| Right-drag, or Q and E | Turn |
+| Esc | Stop following |
+
+## Structure
+
+| Path | Job |
+|---|---|
+| `src/net/` | Connection, message decoding, and smooth playback between server frames |
+| `src/city/` | Types for the city, and paths sampled by distance |
+| `src/scene/` | Everything in 3D. `*Geometry.ts` files build meshes; `.tsx` files show them |
+| `src/ui/` | Panels |
+| `src/store.ts` | Shared state. Car positions stay out of it: they change every frame |
+
+## Checks
+
+```bash
+npm test && npm run lint && npm run build
 ```
