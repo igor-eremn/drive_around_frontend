@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { Polyline } from "../city/polyline";
-import type { City } from "../city/types";
+import type { City, Link } from "../city/types";
 import { send } from "../net/connection";
 import { playbackOf } from "../net/playback";
-import type { Future } from "../net/protocol";
+import type { Closure, Future } from "../net/protocol";
 import { useApp } from "../store";
-import { MeshBuilder } from "./meshBuilder";
+import { MeshBuilder, type P3 } from "./meshBuilder";
 import { palette } from "./palette";
 import { inFuture } from "./model";
 
@@ -117,54 +117,104 @@ export function JamThread() {
   );
 }
 
-/** A link and the one going back along the same stretch. */
-function bothWays(city: City, id: number) {
-  const link = city.links[id];
-  const far = (a: number, b: number, c: number, d: number) => Math.hypot(a - c, b - d);
-  return city.links.filter((l) => {
-    if (l.road !== link.road) return false;
-    if (l === link) return true;
-    const [p, q] = [l.path, link.path];
-    const n = p.length;
-    return far(p[0], p[1], q[q.length - 3], q[q.length - 2]) < 30 && far(p[n - 3], p[n - 2], q[0], q[1]) < 30;
-  });
+/** The links of one block both ways, or of every block of its street. */
+function streetLinks(city: City, id: number, whole: boolean) {
+  const { road } = city.links[id];
+  return city.links.filter((l) => l.road === road || (whole && city.roads[l.road].name === city.roads[road].name));
 }
 
-function stretch(city: City, id: number, barriers: boolean) {
+function highlight(links: Link[]) {
   const m = new MeshBuilder();
-  for (const link of bothWays(city, id)) {
+  for (const link of links) {
     const line = new Polyline(link.path);
     m.strip(line, 0, line.length, -link.width / 2 - 0.3, link.width / 2 + 0.3, "#ffffff", 0.14);
-    if (!barriers) continue;
-    for (const s of [3, line.length - 3]) {
+  }
+  return m.build();
+}
+
+/** Diagonal stripes over the road, with barriers and no-entry signs once it is shut. */
+function markings(links: Link[], state: Closure["state"]) {
+  const m = new MeshBuilder();
+  const red = palette.thread;
+  const up: P3 = [0, 1, 0];
+  const planned = state === "planned";
+  for (const link of links) {
+    const line = new Polyline(link.path);
+    const half = link.width / 2;
+    const at = (s: number, side: number): P3 => {
       const p = line.at(s);
-      const angle = Math.atan2(-p.rx, p.ry);
-      for (const h of [0.6, 1.5]) m.box(p.x, p.y, 0.25, link.width, angle, p.z + h, p.z + h + 0.5, "#ffffff");
+      return [p.x + p.rx * side, p.z + 0.16, p.y + p.ry * side];
+    };
+    const [stripe, every] = planned ? [1, 14] : [3.2, 6.4];
+    for (let s = 1; s + stripe + link.width < line.length; s += every) {
+      m.quad(at(s, -half), at(s + stripe, -half), at(s + stripe + link.width, half), at(s + link.width, half), up, red);
+    }
+    if (planned) continue;
+    // The way in is barred at once, the way out when the last car has left.
+    for (const s of state === "closed" ? [2.5, line.length - 2.5] : [2.5]) {
+      const p = line.at(s);
+      const heading = Math.atan2(-p.rx, p.ry);
+      const pieces = Math.max(3, Math.round(link.width / 1.1));
+      const wide = link.width / pieces;
+      for (let i = 0; i < pieces; i++) {
+        const side = -half + (i + 0.5) * wide;
+        const [x, y] = [p.x + p.rx * side, p.y + p.ry * side];
+        for (const [h, odd] of [[0.5, 0], [1.2, 1]]) m.box(x, y, 0.2, wide, heading, p.z + h, p.z + h + 0.5, (i + odd) % 2 ? "#ffffff" : red);
+      }
+      m.box(p.x, p.y, 0.2, 0.2, heading, p.z, p.z + 4.2, palette.metal);
+      noEntry(m, p.x, p.y, p.z + 5.2, heading);
     }
   }
   return m.build();
 }
 
-/** The closed street, in the future where it is closed. */
-export function ClosedStreet({ city }: { city: City }) {
-  const split = useApp((s) => s.server?.split);
-  const link = split?.kind === "close" ? split.value : null;
-  const geometry = useMemo(() => (link === null ? null : stretch(city, link, true)), [city, link]);
-  const material = useMemo(() => inFuture(new THREE.MeshBasicMaterial({ color: palette.thread, ...overlay, opacity: 0.75, depthWrite: true }), 1), []);
-  useEffect(() => () => geometry?.dispose(), [geometry]);
-  return geometry && <mesh geometry={geometry} material={material} />;
+/** A round sign facing both ways along the street. */
+function noEntry(m: MeshBuilder, x: number, y: number, height: number, heading: number) {
+  const [cos, sin] = [Math.cos(heading), Math.sin(heading)];
+  const sides = 16;
+  for (const face of [-1, 1]) {
+    const at = (u: number, v: number, out: number): P3 => [x + cos * face * out - sin * u, height + v, y + sin * face * out + cos * u];
+    const n: P3 = [cos * face, 0, sin * face];
+    for (let i = 0; i < sides; i++) {
+      const [a, b] = [(i / sides) * Math.PI * 2, ((i + 1) / sides) * Math.PI * 2];
+      m.tri(at(0, 0, 0.1), at(Math.cos(a) * 1.4, Math.sin(a) * 1.4, 0.1), at(Math.cos(b) * 1.4, Math.sin(b) * 1.4, 0.1), n, palette.thread);
+    }
+    m.quad(at(-0.95, -0.24, 0.14), at(0.95, -0.24, 0.14), at(0.95, 0.24, 0.14), at(-0.95, 0.24, 0.14), n, "#ffffff");
+  }
+}
+
+/** Every closed or soon to be closed street of one future. */
+export function ClosedStreets({ city, future }: { city: City; future: Future }) {
+  const closures = useApp((s) => s.stats[future]?.closures);
+  return closures?.map((c) => <ClosedStreet key={`${c.id} ${c.links.length} ${c.state}`} city={city} closure={c} future={future} />);
+}
+
+function ClosedStreet({ city, closure, future }: { city: City; closure: Closure; future: Future }) {
+  // The key changes with anything that matters here, so one build is enough.
+  const [geometry] = useState(() => markings(closure.links.map((l) => city.links[l]), closure.state));
+  const [material] = useState(() => inFuture(new THREE.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }), future));
+  useEffect(
+    () => () => {
+      geometry.dispose();
+      material.dispose();
+    },
+    [geometry, material],
+  );
+  return <mesh geometry={geometry} material={material} />;
 }
 
 /** While choosing a street to close: lights up the one under the pointer. */
 export function StreetPicker({ city }: { city: City }) {
   const canvas = useThree((s) => s.gl.domElement);
   const camera = useThree((s) => s.camera);
+  const real = useApp((s) => s.closing === "real");
+  const whole = useApp((s) => s.closing === "real" && s.plan.whole);
   const [hovered, setHovered] = useState<number | null>(null);
   const lines = useMemo(
     () => city.links.map((l) => (["highway", "ramp"].includes(city.roads[l.road].class) ? null : new Polyline(l.path))),
     [city],
   );
-  const geometry = useMemo(() => (hovered === null ? null : stretch(city, hovered, false)), [city, hovered]);
+  const geometry = useMemo(() => (hovered === null ? null : highlight(streetLinks(city, hovered, whole))), [city, hovered, whole]);
   useEffect(() => () => geometry?.dispose(), [geometry]);
 
   useEffect(() => {
@@ -189,6 +239,11 @@ export function StreetPicker({ city }: { city: City }) {
       if (Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 5) return; // a drag
       const link = under(e);
       if (link === null) return;
+      if (real) {
+        send("close", link, useApp.getState().plan);
+        useApp.setState({ closing: null, notice: null });
+        return;
+      }
       // The line goes left of the closed street, so the closure shows.
       useApp.setState({ splitAt: Math.min(0.75, Math.max(0.2, e.clientX / window.innerWidth - 0.12)) });
       send("splitClose", link);
@@ -201,7 +256,7 @@ export function StreetPicker({ city }: { city: City }) {
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("click", click);
     };
-  }, [canvas, camera, lines]);
+  }, [canvas, camera, lines, real]);
 
   return (
     geometry && (
@@ -238,7 +293,8 @@ export function TrafficOverlay({ city, future }: { city: City; future: Future })
     const c = new THREE.Color();
     built.linkOfVertex.forEach((link, i) => {
       const f = flow[link] / 100;
-      if (f < 0.5) c.lerpColors(SLOW, BUSY, Math.max(0, (f - 0.2) / 0.3));
+      if (f < 0) c.set(palette.street);
+      else if (f < 0.5) c.lerpColors(SLOW, BUSY, Math.max(0, (f - 0.2) / 0.3));
       else c.lerpColors(BUSY, CLEAR, Math.min(1, (f - 0.5) / 0.4));
       colors.setXYZ(i, c.r, c.g, c.b);
     });

@@ -31,6 +31,24 @@ export type Jam = {
   held: number;
 };
 
+export type Closure = {
+  id: number;
+  links: number[];
+  street: string;
+  /** How many of the street's blocks are closed. */
+  blocks: number;
+  of: number;
+  state: "planned" | "clearing" | "closed";
+  /** Seconds from now, in city time. `ends` is -1 if it stays closed. */
+  starts: number;
+  ends: number;
+  /** Cars that still have to leave. */
+  inside: number;
+};
+
+/** What the next closure will be like. */
+export type ClosurePlan = { whole: boolean; after: number; lasting: number };
+
 export type Stats = {
   seconds: number;
   driving: number;
@@ -38,8 +56,10 @@ export type Stats = {
   trips: number;
   avgWait: number;
   avgSpeed: number;
+  /** By link, percent of free-flow speed, or -1 if closed. */
   flow: number[];
   jam: Jam | null;
+  closures: Closure[];
 };
 
 export type CarDetail = {
@@ -65,7 +85,7 @@ export type ServerMessage =
   | { type: "car"; data: { future: Future; about: CarDetail } }
   | { type: "notice"; data: string };
 
-export type Command = "watch" | "speed" | "paused" | "trafficAware" | "cars" | "restart" | "splitClose" | "splitAvoidJams" | "keep";
+export type Command = "watch" | "speed" | "paused" | "trafficAware" | "cars" | "restart" | "close" | "reopen" | "splitClose" | "splitAvoidJams" | "keep";
 
 export const Flag = { parked: 1, braking: 2, left: 4, right: 8, waiting: 16 } as const;
 

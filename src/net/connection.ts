@@ -1,14 +1,14 @@
 import { useApp } from "../store";
 import { playbackOf } from "./playback";
-import { decodeFrame, type Command, type Future, type ServerMessage } from "./protocol";
+import { decodeFrame, type ClosurePlan, type Command, type Future, type ServerMessage } from "./protocol";
 
 const URL = import.meta.env.VITE_BACKEND_WS_URL ?? "ws://localhost:8080/ws";
 const RETRY_MS = 1500;
 
 let socket: WebSocket | null = null;
 
-export function send(type: Command, value = 0) {
-  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, value }));
+export function send(type: Command, value = 0, plan?: ClosurePlan) {
+  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, value, ...plan }));
 }
 
 export function selectCar(id: number | null, future: Future = useApp.getState().future) {
@@ -65,7 +65,7 @@ function receive(message: ServerMessage) {
         useApp.setState((s) => ({ future: 0, stats: [s.stats[0], null], details: [s.details[0], null] }));
       } else if (useApp.getState().server?.split?.step !== message.data.split.step) {
         playbackOf(1).clear();
-        useApp.setState({ closing: false });
+        useApp.setState({ closing: null });
       }
       useApp.setState({ server: message.data });
       if ((useApp.getState().selected ?? 0) >= message.data.cars) selectCar(null);

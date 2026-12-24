@@ -41,12 +41,12 @@ export function SplitLine() {
 /** Starts a second future with one thing changed. */
 export function WhatIf() {
   const server = useApp((s) => s.server);
-  const closing = useApp((s) => s.closing);
+  const closing = useApp((s) => s.closing === "what-if");
   const [open, setOpen] = useState(false);
   if (!server || server.split) return null;
   if (closing) {
     return (
-      <button type="button" aria-pressed="true" onClick={() => useApp.setState({ closing: false })}>
+      <button type="button" aria-pressed="true" onClick={() => useApp.setState({ closing: null })}>
         Cancel closing
       </button>
     );
@@ -62,7 +62,7 @@ export function WhatIf() {
       </button>
       {open && (
         <div className="card menu">
-          <button type="button" onClick={start(() => useApp.setState({ closing: true, notice: null, selected: null, camera: "free", flat: true }))}>
+          <button type="button" onClick={start(() => useApp.setState({ closing: "what-if", notice: null, selected: null, camera: "free", flat: true }))}>
             a street closes
           </button>
           <button type="button" onClick={start(() => {

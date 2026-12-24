@@ -31,10 +31,12 @@ body,
   line-height: 1.3;
 }
 .hud > *,
+.panels > *,
 .right > *,
 .bottom > .card {
   pointer-events: auto;
 }
+.hud .panels,
 .hud .right,
 .hud .bottom {
   pointer-events: none;
@@ -50,7 +52,7 @@ body,
   font-weight: 700;
   white-space: nowrap;
 }
-:is(.hud, .split) :is(button, input, .grip):focus-visible {
+:is(.hud, .split) :is(button, input, select, .grip):focus-visible {
   outline: 3px solid var(--red);
   outline-offset: 2px;
 }
@@ -58,10 +60,15 @@ body,
   opacity: 0.4;
 }
 
-.city {
+.panels {
   position: absolute;
   top: 16px;
   left: 16px;
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+}
+.city {
   width: 250px;
   padding: 12px 16px 14px;
 }
@@ -147,10 +154,64 @@ body,
   align-items: center;
   gap: 8px;
 }
-.settings .solid {
+.hud .solid {
   padding: 8px;
   background: var(--ink);
   color: var(--card);
+}
+
+.streets {
+  width: 290px;
+  max-height: calc(100vh - 380px);
+  min-height: 250px;
+  overflow-y: auto;
+  padding: 12px 16px 16px;
+}
+.streets h2 {
+  font-size: 20px;
+  font-weight: 700;
+}
+.streets .note {
+  color: var(--quiet);
+  font-size: 15px;
+}
+.streets li {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 12px;
+  margin-top: 10px;
+  padding-left: 10px;
+  border-left: 5px solid var(--red);
+  font-variant-numeric: tabular-nums;
+}
+.streets li.planned {
+  border-left-style: dotted;
+}
+.streets li button {
+  padding: 2px 10px;
+  border: 2px solid var(--ink);
+}
+.streets li button:hover {
+  background: var(--mist);
+}
+.streets .plan {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0 12px;
+}
+.streets label {
+  display: grid;
+  grid-template-columns: 62px 1fr;
+  align-items: center;
+}
+.streets select {
+  padding: 4px 6px;
+  background: var(--mist);
+  font-weight: 700;
+}
+.streets .solid {
+  width: 100%;
 }
 
 .right {
@@ -341,9 +402,18 @@ body,
   .hud {
     font-size: 15px;
   }
-  .city {
+  .panels {
     top: auto;
     bottom: 132px;
+  }
+  /* No room for both. */
+  .panels:has(.streets) .city {
+    display: none;
+  }
+  .streets {
+    max-height: 50vh;
+  }
+  .city {
     width: 206px;
     padding: 10px 12px;
   }

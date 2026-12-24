@@ -171,7 +171,7 @@ function useKeyboard(keys: React.RefObject<Set<string>>) {
       if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.code === "Escape") {
         selectCar(null);
-        useApp.setState({ closing: false });
+        useApp.setState({ closing: null });
       }
       held.add(e.code);
     };

@@ -4,6 +4,7 @@ import type { Stats } from "../net/protocol";
 import { useApp } from "../store";
 import { changeName } from "./changeName";
 import { WhatIf } from "./Futures";
+import { StreetsButton } from "./Streets";
 
 const SPEEDS = [1, 2, 4, 8];
 
@@ -35,6 +36,7 @@ export function PlaybackBar() {
       <button type="button" aria-pressed={flat} disabled={following} onClick={() => useApp.setState({ flat: !flat })}>
         Flat map
       </button>
+      <StreetsButton />
       <WhatIf />
     </div>
   );

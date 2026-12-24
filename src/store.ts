@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { City } from "./city/types";
-import type { CarDetail, Future, ServerState, Stats } from "./net/protocol";
+import type { CarDetail, ClosurePlan, Future, ServerState, Stats } from "./net/protocol";
 
 export type CameraMode = "free" | "chase" | "top";
 
@@ -16,8 +16,11 @@ type AppState = {
   future: Future;
   /** Where the line between the futures is, as a share of the screen's width. */
   splitAt: number;
-  /** Waiting for a click on the street to close. */
-  closing: boolean;
+  /** Waiting for a click on the street to close, for real or in a second future. */
+  closing: "real" | "what-if" | null;
+  plan: ClosurePlan;
+  /** The street control panel is open. */
+  streetsOpen: boolean;
   notice: string | null;
   /** Looking straight down on the folded map. */
   flat: boolean;
@@ -36,7 +39,9 @@ export const useApp = create<AppState>(() => ({
   selected: null,
   future: 0,
   splitAt: 0.5,
-  closing: false,
+  closing: null,
+  plan: { whole: false, after: 0, lasting: 0 },
+  streetsOpen: false,
   notice: null,
   flat: false,
   tilting: false,

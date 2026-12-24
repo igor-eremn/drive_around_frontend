@@ -20,6 +20,7 @@ use another address, set `VITE_BACKEND_WS_URL` (default `ws://localhost:8080/ws`
 | Scroll, or R and F | Zoom |
 | Right-drag, or Q and E | Turn |
 | Look straight down, or Flat map | Turn the city into a plan with street names |
+| Streets | Close streets, now or on a schedule, and reopen them |
 | What if… | Split the city into two futures |
 | Drag the red line | See more of either future |
 | Esc | Stop following, or cancel closing a street |

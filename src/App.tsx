@@ -5,6 +5,7 @@ import { useApp } from "./store";
 import { CarSign, FindCar } from "./ui/CarSign";
 import { Notice, SplitLine } from "./ui/Futures";
 import { CityPlate, PlaybackBar } from "./ui/Controls";
+import { StreetControl } from "./ui/Streets";
 
 export default function App() {
   const ready = useApp((s) => s.city !== null);
@@ -19,7 +20,10 @@ export default function App() {
       <Scene />
       <SplitLine />
       <div className="hud">
-        <CityPlate />
+        <div className="panels">
+          <CityPlate />
+          <StreetControl />
+        </div>
         <div className="right">
           <FindCar />
           <CarSign />
@@ -27,7 +31,7 @@ export default function App() {
         {ready && connected && (
           <div className="bottom">
             <Notice />
-            {closing && <p className="hint">Click the street to close.</p>}
+            {closing && <p className="hint">Click the street to close, or press Esc to cancel.</p>}
             {selected === null && !closing && !split && <p className="hint">Click a car to follow it. Drag to move, scroll to zoom, right-drag to turn.</p>}
             <PlaybackBar />
           </div>

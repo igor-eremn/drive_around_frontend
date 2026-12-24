@@ -7,7 +7,7 @@ import CameraRig from "./CameraRig";
 import Cars from "./Cars";
 import CityMesh from "./CityMesh";
 import Life from "./Life";
-import { ClosedStreet, JamThread, SelectedRoute, StreetPicker, TrafficOverlay } from "./Overlays";
+import { ClosedStreets, JamThread, SelectedRoute, StreetPicker, TrafficOverlay } from "./Overlays";
 import { palette } from "./palette";
 import Signals from "./Signals";
 import type { Future } from "../net/protocol";
@@ -60,12 +60,12 @@ export default function Scene() {
             <Fragment key={future}>
               <Signals city={city} future={future} />
               <Cars city={city} future={future} />
+              <ClosedStreets city={city} future={future} />
               {showTraffic && <TrafficOverlay city={city} future={future} />}
             </Fragment>
           ))}
           <SelectedRoute />
           <JamThread />
-          <ClosedStreet city={city} />
           {closing && <StreetPicker city={city} />}
         </>
       )}
