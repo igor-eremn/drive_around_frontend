@@ -1,33 +1,34 @@
 import { MeshBuilder, type P3 } from "./meshBuilder";
+import { inks } from "./palette";
 
 // Bodies point along +x with their center at the origin. White parts take the
 // instance's paint colour; darker parts stay dark.
 
 export type CarShape = { name: string; length: number; width: number; paint: string[] };
 
-const everyday = ["#f7f7f4", "#c9ced3", "#3f4750", "#d6453d", "#2f6fb3", "#6d8f7a", "#2f9c8c", "#a9553c"];
+const everyday = [inks.white, inks.mist, inks.ink, inks.pink, inks.blue, inks.green, inks.sky, inks.yellow];
 
 /** In the backend's order, with the lengths from its sim/car.go. */
 export const carShapes: CarShape[] = [
   { name: "Sedan", length: 4.4, width: 1.85, paint: everyday },
   { name: "SUV", length: 4.7, width: 1.95, paint: everyday },
-  { name: "Van", length: 5.2, width: 2.0, paint: ["#f7f7f4", "#f7f7f4", "#c9ced3", "#2f6fb3", "#d6453d"] },
-  { name: "Truck", length: 6.8, width: 2.3, paint: ["#d6453d", "#2f6fb3", "#f7f7f4", "#2f9c8c", "#e8803a"] },
-  { name: "Hatchback", length: 3.9, width: 1.78, paint: ["#f7f7f4", "#e8803a", "#7fb7c9", "#d6453d", "#8fbf6a", "#3f4750", "#f0d9a8"] },
-  { name: "Pickup", length: 5.4, width: 2.0, paint: ["#3f4750", "#a9553c", "#f7f7f4", "#4f6d8a", "#6d7a4a"] },
-  { name: "Sports car", length: 4.3, width: 1.9, paint: ["#e02b20", "#f28a1c", "#1f5fd0", "#1f2428", "#f7f7f4"] },
-  { name: "Taxi", length: 4.5, width: 1.85, paint: ["#ffc21a"] },
-  { name: "Motorbike", length: 2.2, width: 0.75, paint: ["#e02b20", "#1f5fd0", "#1f2428", "#2f9c8c"] },
-  { name: "Bus", length: 11, width: 2.55, paint: ["#c8322b"] },
+  { name: "Van", length: 5.2, width: 2.0, paint: [inks.white, inks.white, inks.mist, inks.blue, inks.pink] },
+  { name: "Truck", length: 6.8, width: 2.3, paint: [inks.pink, inks.blue, inks.ink, inks.green] },
+  { name: "Hatchback", length: 3.9, width: 1.78, paint: [inks.white, inks.sky, inks.pink, inks.mint, inks.ink, inks.blush] },
+  { name: "Pickup", length: 5.4, width: 2.0, paint: [inks.ink, inks.green, inks.white, inks.blue] },
+  { name: "Sports car", length: 4.3, width: 1.9, paint: [inks.pink, inks.blue, inks.ink, inks.green] },
+  { name: "Taxi", length: 4.5, width: 1.85, paint: [inks.yellow] },
+  { name: "Motorbike", length: 2.2, width: 0.75, paint: [inks.pink, inks.blue, inks.ink, inks.green] },
+  { name: "Bus", length: 11, width: 2.55, paint: [inks.pink] },
 ];
 export const MOTORBIKE = 8;
 
 const PAINT = "#ffffff";
-const GLASS = "#26333d";
-const TIRE = "#1c1f22";
-const TRIM = "#2b3136";
-const HUB = "#b4bac0";
-const LIGHT = "#fff6d8";
+const GLASS = inks.ink;
+const TIRE = inks.ink;
+const TRIM = inks.ink;
+const HUB = inks.mist;
+const LIGHT = inks.lemon;
 
 type Slab = { x0: number; x1: number; w: number; h: number };
 

@@ -13,7 +13,7 @@ function contains(outline: number[], x: number, y: number) {
   return inside;
 }
 
-/** Trees in parks, along the wider streets, and in woods around the city. */
+/** Trees in parks, and along the wider streets. */
 export function placeTrees(city: City): Tree[] {
   const random = seeded(11);
   const trees: Tree[] = [];
@@ -57,16 +57,5 @@ export function placeTrees(city: City): Tree[] {
     }
   }
 
-  for (let grove = 0; grove < 110; grove++) {
-    const angle = random() * Math.PI * 2;
-    const reach = 1 + random() * 0.55;
-    const [gx, gy] = [Math.cos(angle) * 1290 * reach, Math.sin(angle) * 1020 * reach];
-    for (let i = 0; i < 14; i++) {
-      const [x, y] = [gx + (random() - 0.5) * 90, gy + (random() - 0.5) * 90];
-      if (river.distanceTo(x, y) > city.river.width / 2 + 5 && (Math.abs(x) > 1060 || Math.abs(y) > 815)) {
-        plant(x, y, 1 + random() * 0.9);
-      }
-    }
-  }
   return trees;
 }

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { Polyline } from "../city/polyline";
+import { toInk } from "./palette";
 
 export type P3 = [x: number, height: number, y: number];
 export type Windows = "none" | "grid" | "glass";
@@ -16,16 +17,18 @@ export class MeshBuilder {
   private normal: number[] = [];
   private color: number[] = [];
   private facade: number[] = [];
+  private edge: number[] = [];
   private index: number[] = [];
   private rgb = new Map<string, THREE.Color>();
 
-  private vertex(p: P3, n: P3, color: string, shade: number, u: number, v: number) {
+  private vertex(p: P3, n: P3, color: string, u: number, v: number, eu = 0.5, ev = 0.5) {
     let c = this.rgb.get(color);
-    if (!c) this.rgb.set(color, (c = new THREE.Color(color)));
+    if (!c) this.rgb.set(color, (c = new THREE.Color(toInk(color))));
     this.position.push(...p);
     this.normal.push(...n);
-    this.color.push(c.r * shade, c.g * shade, c.b * shade);
+    this.color.push(c.r, c.g, c.b);
     this.facade.push(u, v);
+    this.edge.push(eu, ev); // 0 and 1 are outlined
   }
 
   private triangle(a: number, b: number, c: number, n: P3) {
@@ -39,23 +42,24 @@ export class MeshBuilder {
   }
 
   /**
-   * A face with corners in order and an outward normal. `shade` darkens the
-   * first two corners; `size` gives walls their window grid, in metres.
+   * A face with corners in order and an outward normal. `size` gives walls
+   * their window grid, in metres; `outline` says which edges get an ink line.
    */
-  quad(a: P3, b: P3, c: P3, d: P3, n: P3, color: string, shade = 1, size?: [width: number, bottom: number, top: number, start?: number]) {
+  quad(a: P3, b: P3, c: P3, d: P3, n: P3, color: string, size?: [width: number, bottom: number, top: number, start?: number], outline: "all" | "ends" | "none" = "all") {
+    const e = { all: [0, 1, 0, 1], ends: [0.5, 0.5, 0, 1], none: [0.5, 0.5, 0.5, 0.5] }[outline];
     const i = this.position.length / 3;
     const [w, v0, v1, u0 = 0] = size ?? [0, -1, -1, -1];
-    this.vertex(a, n, color, shade, u0, v0);
-    this.vertex(b, n, color, shade, u0 + w, v0);
-    this.vertex(c, n, color, 1, u0 + w, v1);
-    this.vertex(d, n, color, 1, u0, v1);
+    this.vertex(a, n, color, u0, v0, e[0], e[2]);
+    this.vertex(b, n, color, u0 + w, v0, e[1], e[2]);
+    this.vertex(c, n, color, u0 + w, v1, e[1], e[3]);
+    this.vertex(d, n, color, u0, v1, e[0], e[3]);
     this.triangle(i, i + 1, i + 2, n);
     this.triangle(i, i + 2, i + 3, n);
   }
 
   tri(a: P3, b: P3, c: P3, n: P3, color: string) {
     const i = this.position.length / 3;
-    for (const p of [a, b, c]) this.vertex(p, n, color, 1, -1, -1);
+    for (const p of [a, b, c]) this.vertex(p, n, color, -1, -1);
     this.triangle(i, i + 1, i + 2, n);
   }
 
@@ -66,8 +70,8 @@ export class MeshBuilder {
     for (const s of line.between(from, to)) {
       const h = Math.max(s.z, minHeight) + lift;
       const i = this.position.length / 3;
-      this.vertex([s.x + s.rx * left, h, s.y + s.ry * left], up, color, 1, -1, -1);
-      this.vertex([s.x + s.rx * right, h, s.y + s.ry * right], up, color, 1, -1, -1);
+      this.vertex([s.x + s.rx * left, h, s.y + s.ry * left], up, color, -1, -1);
+      this.vertex([s.x + s.rx * right, h, s.y + s.ry * right], up, color, -1, -1);
       if (previous >= 0) {
         this.triangle(previous, previous + 1, i + 1, up);
         this.triangle(previous, i + 1, i, up);
@@ -85,7 +89,7 @@ export class MeshBuilder {
       for (const side of [-1, 1]) {
         const o = offset + (side * thick) / 2;
         const at = (s: typeof a, h: number): P3 => [s.x + s.rx * o, s.z + h, s.y + s.ry * o];
-        this.quad(at(a, bottom), at(b, bottom), at(b, top), at(a, top), [a.rx * side, 0, a.ry * side], color, 0.8);
+        this.quad(at(a, bottom), at(b, bottom), at(b, top), at(a, top), [a.rx * side, 0, a.ry * side], color, undefined, "ends");
       }
     }
   }
@@ -94,7 +98,7 @@ export class MeshBuilder {
     const contour: THREE.Vector2[] = [];
     for (let i = 0; i < outline.length; i += 3) contour.push(new THREE.Vector2(outline[i], outline[i + 1]));
     const base = this.position.length / 3;
-    for (const p of contour) this.vertex([p.x, height, p.y], [0, 1, 0], color, 1, -1, -1);
+    for (const p of contour) this.vertex([p.x, height, p.y], [0, 1, 0], color, -1, -1);
     for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(contour, [])) {
       this.triangle(base + a, base + b, base + c, [0, 1, 0]);
     }
@@ -113,12 +117,12 @@ export class MeshBuilder {
       const j = (i + 3) % n;
       const [ax, ay, bx, by] = [outline[i], outline[i + 1], outline[j], outline[j + 1]];
       const len = Math.hypot(bx - ax, by - ay) || 1;
-      this.quad([ax, bottom, ay], [bx, bottom, by], [bx, top, by], [ax, top, ay], [(sign * (by - ay)) / len, 0, (-sign * (bx - ax)) / len], color);
+      this.quad([ax, bottom, ay], [bx, bottom, by], [bx, top, by], [ax, top, ay], [(sign * (by - ay)) / len, 0, (-sign * (bx - ax)) / len], color, undefined, "ends");
     }
   }
 
   /** An upright box. `windows` puts a window grid on its walls. */
-  box(x: number, y: number, w: number, d: number, angle: number, bottom: number, top: number, wall: string, roof = wall, windows: Windows = "none", shade = 1) {
+  box(x: number, y: number, w: number, d: number, angle: number, bottom: number, top: number, wall: string, roof = wall, windows: Windows = "none") {
     const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
     const at = (u: number, v: number, h: number): P3 => [x + u * cos - v * sin, h, y + u * sin + v * cos];
     const [hw, hd] = [w / 2, d / 2];
@@ -130,9 +134,24 @@ export class MeshBuilder {
     ];
     for (const [u0, v0, u1, v1, nu, nv, width] of sides) {
       this.quad(at(u0, v0, bottom), at(u1, v1, bottom), at(u1, v1, top), at(u0, v0, top),
-        [nu * cos - nv * sin, 0, nu * sin + nv * cos], wall, shade, windows === "none" ? undefined : [width, bottom, top, windows === "glass" ? GLASS_WALL : 0]);
+        [nu * cos - nv * sin, 0, nu * sin + nv * cos], wall, windows === "none" ? undefined : [width, bottom, top, windows === "glass" ? GLASS_WALL : 0]);
     }
     this.quad(at(-hw, -hd, top), at(hw, -hd, top), at(hw, hd, top), at(-hw, hd, top), [0, 1, 0], roof);
+  }
+
+  /** A flat round face, outlined at its rim. */
+  disc(center: P3, rim: (angle: number) => P3, n: P3, color: string, sides = 14) {
+    const at = (i: number): P3 => {
+      const [x, h, y] = rim((i / sides) * Math.PI * 2);
+      return [center[0] + x, center[1] + h, center[2] + y];
+    };
+    for (let i = 0; i < sides; i++) {
+      const base = this.position.length / 3;
+      this.vertex(center, n, color, -1, -1, 0.5, 0.5);
+      this.vertex(at(i), n, color, -1, -1, 0.5, 0);
+      this.vertex(at(i + 1), n, color, -1, -1, 0.5, 0);
+      this.triangle(base, base + 1, base + 2, n);
+    }
   }
 
   /** An upright round shape; different radii make cones and bowls. */
@@ -142,7 +161,7 @@ export class MeshBuilder {
     for (let i = 0; i < sides; i++) {
       const mid = ((i + 0.5) / sides) * Math.PI * 2;
       const n: P3 = [(Math.cos(mid) * (top - bottom)) / lean, (r0 - r1) / lean, (Math.sin(mid) * (top - bottom)) / lean];
-      this.quad(ring(i, r0, bottom), ring(i + 1, r0, bottom), ring(i + 1, r1, top), ring(i, r1, top), n, color);
+      this.quad(ring(i, r0, bottom), ring(i + 1, r0, bottom), ring(i + 1, r1, top), ring(i, r1, top), n, color, undefined, "ends");
       if (r1 > 0) this.tri([x, top, y], ring(i, r1, top), ring(i + 1, r1, top), [0, 1, 0], cap);
     }
   }
@@ -158,7 +177,7 @@ export class MeshBuilder {
     const [inside, outside] = [y - (outer * thick) / 2, y + (outer * thick) / 2];
     for (let i = 0; i < sides; i++) {
       const a = ((i + 0.5) / sides) * Math.PI * 2;
-      this.quad(at(i, radius, inside), at(i + 1, radius, inside), at(i + 1, radius, outside), at(i, radius, outside), [Math.cos(a), Math.sin(a), 0], tire);
+      this.quad(at(i, radius, inside), at(i + 1, radius, inside), at(i + 1, radius, outside), at(i, radius, outside), [Math.cos(a), Math.sin(a), 0], tire, undefined, "none");
       this.tri([x, radius, outside], at(i, radius, outside), at(i + 1, radius, outside), [0, 0, outer], tire);
       this.tri([x, radius, outside + outer * 0.01], at(i, radius * 0.55, outside + outer * 0.01), at(i + 1, radius * 0.55, outside + outer * 0.01), [0, 0, outer], hub);
     }
@@ -170,6 +189,7 @@ export class MeshBuilder {
     g.setAttribute("normal", new THREE.Float32BufferAttribute(this.normal, 3));
     g.setAttribute("color", new THREE.Float32BufferAttribute(this.color, 3));
     g.setAttribute("facade", new THREE.Float32BufferAttribute(this.facade, 2));
+    g.setAttribute("edge", new THREE.Float32BufferAttribute(this.edge, 2));
     g.setIndex(this.index);
     return g;
   }

@@ -15,11 +15,14 @@ use another address, set `VITE_BACKEND_WS_URL` (default `ws://localhost:8080/ws`
 
 | Input | Action |
 |---|---|
-| Click a car | Follow it |
+| Click a car | Follow it, and see what holds it up |
 | Drag, WASD or arrows | Move |
 | Scroll, or R and F | Zoom |
 | Right-drag, or Q and E | Turn |
-| Esc | Stop following |
+| Look straight down, or Flat map | Fold the city into a street map |
+| What if… | Split the city into two futures |
+| Drag the red line | See more of either future |
+| Esc | Stop following, or cancel closing a street |
 
 ## Structure
 
@@ -27,7 +30,7 @@ use another address, set `VITE_BACKEND_WS_URL` (default `ws://localhost:8080/ws`
 |---|---|
 | `src/net/` | Connection, message decoding, and smooth playback between server frames |
 | `src/city/` | Types for the city, and paths sampled by distance |
-| `src/scene/` | Everything in 3D. `*Geometry.ts` files build meshes; `.tsx` files show them. `Life.tsx` moves the pedestrians and boats |
+| `src/scene/` | Everything in 3D. `*Geometry.ts` files build meshes; `.tsx` files show them. `paper.ts` is the paper look, `Life.tsx` moves the pedestrians and boats |
 | `src/ui/` | Panels |
 | `src/store.ts` | Shared state. Car positions stay out of it: they change every frame |
 

@@ -3,9 +3,11 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { MapControls } from "@react-three/drei";
 import type { MapControls as MapControlsImpl } from "three-stdlib";
 import * as THREE from "three";
-import { playback } from "../net/playback";
+import { playbackOf } from "../net/playback";
 import { selectCar } from "../net/connection";
+import type { Future } from "../net/protocol";
 import { useApp } from "../store";
+import { paper } from "./paper";
 
 // Free: drag to pan, scroll to zoom, right-drag to orbit, plus the keyboard.
 // Chase and top follow the selected car.
@@ -35,6 +37,7 @@ export default function CameraRig() {
   const settled = useRef(false);
   const mode = useApp((s) => s.camera);
   const selected = useApp((s) => s.selected);
+  const future = useApp((s) => s.future);
   const following = mode !== "free" && selected !== null;
 
   useKeyboard(keys);
@@ -46,15 +49,33 @@ export default function CameraRig() {
     if (!following && look.current.lengthSq() > 0) controls.current?.target.copy(look.current);
   }, [following]);
 
-  useFrame(({ camera }, delta) => {
+  const split = useApp((s) => Boolean(s.server?.split));
+  // Keep the line between the futures off the followed car.
+  useEffect(() => {
+    if (following && split) useApp.setState({ splitAt: future === 0 ? 0.8 : 0.2 });
+  }, [following, split, future]);
+
+  // The map button tilts the camera; after that the pointer may tilt it back.
+  const tilt = useRef<number | null>(null);
+  useEffect(
+    () =>
+      useApp.subscribe((s, before) => {
+        if (s.flat !== before.flat && !s.tilting) tilt.current = s.flat ? 0.01 : 0.9;
+      }),
+    [],
+  );
+
+  useFrame(({ camera, gl }, delta) => {
+    const { server, splitAt } = useApp.getState();
+    paper.split.value = server?.split ? splitAt * gl.domElement.width : -1;
     const dt = Math.min(delta, 0.1);
     const held = keys.current;
     const zooming = (held.has("KeyF") ? 1 : 0) - (held.has("KeyR") ? 1 : 0);
 
     if (following) {
       const k = selected * 4;
-      if (k >= playback.poses.length) return;
-      const [x, y, h, heading] = playback.poses.subarray(k, k + 4);
+      if (k >= playbackOf(future).poses.length) return;
+      const [x, y, h, heading] = playbackOf(future).poses.subarray(k, k + 4);
       zoom.current = THREE.MathUtils.clamp(zoom.current * (1 + zooming * 1.4 * dt), 0.5, 5);
       const [fx, fz] = [Math.cos(heading), Math.sin(heading)];
       if (mode === "chase") {
@@ -75,6 +96,7 @@ export default function CameraRig() {
       camera.lookAt(look.current);
     } else if (controls.current) {
       steer(camera, controls.current.target, held, zooming, dt);
+      tilt.current = lean(camera, controls.current.target, tilt.current, dt);
       look.current.copy(controls.current.target);
     }
     fitDepth(camera, camera.position.distanceTo(look.current));
@@ -116,6 +138,23 @@ function steer(camera: THREE.Camera, target: THREE.Vector3, held: Set<string>, z
   camera.position.copy(target).add(offset);
 }
 
+/** Turns the camera toward an angle from straight down; returns null once there. */
+function lean(camera: THREE.Camera, target: THREE.Vector3, goal: number | null, dt: number): number | null {
+  const at = new THREE.Spherical().setFromVector3(camera.position.clone().sub(target));
+  if (goal === null) {
+    const flat = at.phi < 0.13;
+    if (flat !== useApp.getState().flat) {
+      useApp.setState({ flat, tilting: true });
+      useApp.setState({ tilting: false });
+    }
+    return null;
+  }
+  at.phi += (goal - at.phi) * (1 - Math.exp(-5 * dt));
+  camera.position.setFromSpherical(at).add(target);
+  camera.lookAt(target);
+  return Math.abs(goal - at.phi) < 0.01 ? null : goal;
+}
+
 /** Keeps depth precise at every zoom, so road markings never flicker. */
 function fitDepth(camera: THREE.Camera, distance: number) {
   if (!(camera instanceof THREE.PerspectiveCamera)) return;
@@ -130,7 +169,10 @@ function useKeyboard(keys: React.RefObject<Set<string>>) {
     const held = keys.current;
     const down = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.code === "Escape") selectCar(null);
+      if (e.code === "Escape") {
+        selectCar(null);
+        useApp.setState({ closing: false });
+      }
       held.add(e.code);
     };
     const up = (e: KeyboardEvent) => held.delete(e.code);
@@ -156,6 +198,10 @@ function usePicking() {
     const click = (e: MouseEvent) => {
       if (Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 5) return; // a drag
       const box = canvas.getBoundingClientRect();
+      const { closing, server, splitAt } = useApp.getState();
+      if (closing) return;
+      const future: Future = server?.split && e.clientX > box.left + splitAt * box.width ? 1 : 0;
+      const playback = playbackOf(future);
       const p = new THREE.Vector3();
       let best = -1;
       let bestDistance = PICK_RADIUS;
@@ -166,7 +212,7 @@ function usePicking() {
         const d = Math.hypot(box.left + ((p.x + 1) / 2) * box.width - e.clientX, box.top + ((1 - p.y) / 2) * box.height - e.clientY);
         if (d < bestDistance) [best, bestDistance] = [id, d];
       }
-      if (best >= 0) selectCar(best);
+      if (best >= 0) selectCar(best, future);
     };
     canvas.addEventListener("pointerdown", down);
     canvas.addEventListener("click", click);

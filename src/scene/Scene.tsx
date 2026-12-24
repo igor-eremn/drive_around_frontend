@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
 import * as THREE from "three";
@@ -7,34 +7,34 @@ import CameraRig from "./CameraRig";
 import Cars from "./Cars";
 import CityMesh from "./CityMesh";
 import Life from "./Life";
-import { SelectedRoute, TrafficOverlay } from "./Overlays";
+import { ClosedStreet, JamThread, SelectedRoute, StreetPicker, TrafficOverlay } from "./Overlays";
 import { palette } from "./palette";
 import Signals from "./Signals";
+import type { Future } from "../net/protocol";
 
 const SHARP = Math.min(window.devicePixelRatio, 2);
+
+const ONE: Future[] = [0];
+const BOTH: Future[] = [0, 1];
 
 export default function Scene() {
   const city = useApp((s) => s.city);
   const showTraffic = useApp((s) => s.showTraffic);
+  const closing = useApp((s) => s.closing);
+  const futures = useApp((s) => (s.server?.split ? BOTH : ONE));
   const [dpr, setDpr] = useState(SHARP);
 
   return (
     <Canvas
       dpr={dpr}
-      camera={{ position: [-250, 560, 720], fov: 38, near: 40, far: 5000 }}
+      camera={{ position: [-250, 560, 720], fov: 38, near: 40, far: 7000 }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
       shadows={{ type: THREE.PCFShadowMap, autoUpdate: false }}
-      onCreated={({ gl }) => {
-        gl.toneMapping = THREE.NeutralToneMapping;
-        gl.toneMappingExposure = 1.05;
-      }}
+      flat // inks are printed as they are, without tone mapping
     >
-      <color attach="background" args={[palette.sky]} />
-      <fog attach="fog" args={[palette.sky, 1000, 2600]} />
-      <hemisphereLight args={["#f3f3ef", "#cbbf9f", 2]} />
+      <color attach="background" args={[palette.mat]} />
+      {/* Only there to cast shadows: paper.ts draws the light itself. */}
       <directionalLight
-        color="#ffe9c9"
-        intensity={2.4}
         position={[-840, 1080, 624]}
         castShadow
         shadow-mapSize={[4096, 4096]}
@@ -53,11 +53,18 @@ export default function Scene() {
           {/* Slow computers get fewer pixels. Under 10 fps the tab is just in the background. */}
           <PerformanceMonitor bounds={() => [40, 60]} onDecline={({ fps }) => fps > 10 && setDpr(1)} />
           <CityMesh city={city} />
-          <Signals city={city} />
           <Life city={city} />
-          <Cars city={city} />
+          {futures.map((future) => (
+            <Fragment key={future}>
+              <Signals city={city} future={future} />
+              <Cars city={city} future={future} />
+              {showTraffic && <TrafficOverlay city={city} future={future} />}
+            </Fragment>
+          ))}
           <SelectedRoute />
-          {showTraffic && <TrafficOverlay city={city} />}
+          <JamThread />
+          <ClosedStreet city={city} />
+          {closing && <StreetPicker city={city} />}
         </>
       )}
       <CameraRig />

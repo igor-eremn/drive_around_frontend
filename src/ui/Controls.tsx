@@ -1,6 +1,9 @@
 import { useState } from "react";
-import { send } from "../net/connection";
+import { selectCar, send } from "../net/connection";
+import type { Stats } from "../net/protocol";
 import { useApp } from "../store";
+import { changeName } from "./changeName";
+import { WhatIf } from "./Futures";
 
 const SPEEDS = [1, 2, 4, 8];
 
@@ -8,9 +11,11 @@ const SPEEDS = [1, 2, 4, 8];
 export function PlaybackBar() {
   const server = useApp((s) => s.server);
   const showTraffic = useApp((s) => s.showTraffic);
+  const flat = useApp((s) => s.flat);
+  const following = useApp((s) => s.selected !== null && s.camera !== "free");
   if (!server) return null;
   return (
-    <div className="plate bar" role="toolbar" aria-label="Simulation">
+    <div className="card bar" role="toolbar" aria-label="Simulation">
       <button type="button" className="play" onClick={() => send("paused", server.paused ? 0 : 1)}>
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d={server.paused ? "M4 2l10 6-10 6z" : "M3 2h4v12H3zM9 2h4v12H9z"} />
@@ -27,11 +32,17 @@ export function PlaybackBar() {
       <button type="button" aria-pressed={showTraffic} onClick={() => useApp.setState({ showTraffic: !showTraffic })}>
         Show traffic
       </button>
+      <button type="button" aria-pressed={flat} disabled={following} onClick={() => useApp.setState({ flat: !flat })}>
+        Flat map
+      </button>
+      <WhatIf />
     </div>
   );
 }
 
 const number = new Intl.NumberFormat("en");
+
+const cars = (n: number) => `${number.format(n)} ${n === 1 ? "car" : "cars"}`;
 
 function clock(seconds: number) {
   const m = Math.floor(seconds / 60);
@@ -40,30 +51,69 @@ function clock(seconds: number) {
 
 /** Live numbers and the settings that shape the traffic. */
 export function CityPlate() {
-  const stats = useApp((s) => s.stats);
+  const [stats, changed] = useApp((s) => s.stats);
+  const city = useApp((s) => s.city);
   const server = useApp((s) => s.server);
   const [open, setOpen] = useState(false);
-  const [cars, setCars] = useState<number | null>(null);
+  const [wanted, setWanted] = useState<number | null>(null);
   if (!stats || !server) return null;
 
-  const rows: [string, string][] = [
-    ["Driving", number.format(stats.driving)],
-    ["Standing still", number.format(stats.waiting)],
-    ["Average speed", `${stats.avgSpeed} km/h`],
-    ["Wait per trip", `${stats.avgWait} s`],
-    ["Trips finished", number.format(stats.trips)],
-    ["Running for", clock(stats.seconds)],
-  ];
+  const rows: [label: string, value: (s: Stats) => string][] = server.split
+    ? [
+        ["Trips since then", (s) => number.format(s.trips - server.split!.trips)],
+        ["Standing still", (s) => number.format(s.waiting)],
+        ["Average speed", (s) => `${s.avgSpeed} km/h`],
+        ["Longest jam", (s) => cars(s.jam?.held ?? 0)],
+      ]
+    : [
+        ["Driving", (s) => number.format(s.driving)],
+        ["Standing still", (s) => number.format(s.waiting)],
+        ["Average speed", (s) => `${s.avgSpeed} km/h`],
+        ["Wait per trip", (s) => `${s.avgWait} s`],
+        ["Trips finished", (s) => number.format(s.trips)],
+        ["Running for", (s) => clock(s.seconds)],
+      ];
   return (
-    <section className="plate city" aria-label="City traffic">
-      <dl>
-        {rows.map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
+    <section className={server.split ? "card city wide" : "card city"} aria-label="City traffic">
+      <table>
+        {server.split && (
+          <thead>
+            <tr>
+              <td />
+              <th scope="col">As it is</th>
+              <th scope="col">{changeName(server.split, city)}</th>
+            </tr>
+          </thead>
+        )}
+        <tbody>
+          {rows.map(([label, value]) => (
+            <tr key={label}>
+              <th scope="row">{label}</th>
+              <td>{value(stats)}</td>
+              {server.split && <td>{changed ? value(changed) : "…"}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {server.split ? (
+        <>
+          <p className="note">One run each, so small differences are chance.</p>
+          <div className="keep">
+            <button type="button" onClick={() => send("keep", 0)}>
+              Keep as it is
+            </button>
+            <button type="button" onClick={() => send("keep", 1)}>
+              Keep the change
+            </button>
           </div>
-        ))}
-      </dl>
+        </>
+      ) : (
+        stats.jam && (
+          <button type="button" className="worst" onClick={() => selectCar(stats.jam!.chain[0])}>
+            Longest jam: {cars(stats.jam.held)}, {stats.jam.street}
+          </button>
+        )
+      )}
       <button type="button" className="disclosure" aria-expanded={open} onClick={() => setOpen(!open)}>
         Traffic settings
       </button>
@@ -71,27 +121,27 @@ export function CityPlate() {
         <div className="settings">
           <label>
             <span>
-              Cars <b>{cars ?? server.cars}</b>
+              Cars <b>{wanted ?? server.cars}</b>
             </span>
             <input
               type="range"
               min={50}
               max={server.maxCars}
               step={50}
-              value={cars ?? server.cars}
-              onChange={(e) => setCars(e.target.valueAsNumber)}
+              value={wanted ?? server.cars}
+              onChange={(e) => setWanted(e.target.valueAsNumber)}
             />
           </label>
           <button
             type="button"
             className="solid"
             onClick={() => {
-              if (cars === null || cars === server.cars) send("restart");
-              else send("cars", cars);
-              setCars(null);
+              if (wanted === null || wanted === server.cars) send("restart");
+              else send("cars", wanted);
+              setWanted(null);
             }}
           >
-            {cars === null || cars === server.cars ? "Restart" : `Restart with ${cars} cars`}
+            {wanted === null || wanted === server.cars ? "Restart" : `Restart with ${wanted} cars`}
           </button>
           <label className="check">
             <input type="checkbox" checked={server.trafficAware} onChange={(e) => send("trafficAware", e.target.checked ? 1 : 0)} />

@@ -2,10 +2,11 @@ import { useEffect, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { City } from "../city/types";
-import { playback } from "../net/playback";
+import { playbackOf, type Playback } from "../net/playback";
 import { Flag } from "../net/protocol";
-import { paintMaterial } from "./paintMaterial";
+import { inFuture, paperMaterial } from "./paper";
 import { useApp } from "../store";
+import type { Future } from "../net/protocol";
 import { buildCar, carShapes, MOTORBIKE } from "./carGeometry";
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -22,18 +23,20 @@ class CarMeshes {
   private readonly kinds: number[];
   private readonly slot: number[] = []; // index within its kind's mesh
   private drawn = -1;
+  readonly playback: Playback;
 
   private readonly matrix = new THREE.Matrix4();
   private readonly part = new THREE.Matrix4();
   private readonly offset = new THREE.Matrix4();
   private readonly euler = new THREE.Euler(0, 0, 0, "YZX");
 
-  constructor(kinds: number[]) {
+  constructor(kinds: number[], future: Future) {
+    this.playback = playbackOf(future);
     this.kinds = kinds;
     const used = carShapes.map(() => 0);
     for (const kind of kinds) this.slot.push(used[kind]++);
 
-    const paint = paintMaterial();
+    const paint = paperMaterial({ painted: true, solid: true, future });
     this.bodies = carShapes.map((_, kind) => new THREE.InstancedMesh(buildCar(kind), paint, used[kind]));
     const color = new THREE.Color();
     kinds.forEach((kind, id) => this.bodies[kind].setColorAt(this.slot[id], color.set(paintFor(kind, this.slot[id]))));
@@ -45,18 +48,18 @@ class CarMeshes {
       const joined = pair.flatMap((g) => Array.from(g.getAttribute(name).array));
       lamps.setAttribute(name, new THREE.Float32BufferAttribute(joined, 3));
     }
-    this.tails = new THREE.InstancedMesh(lamps, new THREE.MeshBasicMaterial({ toneMapped: false }), kinds.length);
+    this.tails = new THREE.InstancedMesh(lamps, inFuture(new THREE.MeshBasicMaterial({ toneMapped: false }), future), kinds.length);
     kinds.forEach((_, id) => this.tails.setColorAt(id, TAIL_OFF));
     this.blinkers = new THREE.InstancedMesh(
       new THREE.BoxGeometry(1, 0.2, 0.24),
-      new THREE.MeshBasicMaterial({ color: "#ffa414", toneMapped: false }),
+      inFuture(new THREE.MeshBasicMaterial({ color: "#ff9d00", toneMapped: false }), future),
       kinds.length,
     );
 
     const shade = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     this.shadows = new THREE.InstancedMesh(
       shade,
-      new THREE.MeshBasicMaterial({ map: softSquare(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+      inFuture(new THREE.MeshBasicMaterial({ map: softSquare(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), future),
       kinds.length,
     );
 
@@ -76,7 +79,7 @@ class CarMeshes {
   }
 
   update(time: number) {
-    const { poses, flags, count } = playback;
+    const { poses, flags, count } = this.playback;
     const blinkOn = time % 0.8 < 0.45;
     if (count !== this.drawn) this.show(count);
     for (let id = 0; id < count; id++) {
@@ -125,16 +128,16 @@ function softSquare() {
   canvas.width = canvas.height = 64;
   const ctx = canvas.getContext("2d")!;
   ctx.filter = "blur(6px)";
-  ctx.fillStyle = "rgba(20, 26, 40, 0.6)";
+  ctx.fillStyle = "rgba(31, 44, 117, 0.5)";
   ctx.fillRect(12, 12, 40, 40);
   return new THREE.CanvasTexture(canvas);
 }
 
-export default function Cars({ city }: { city: City }) {
-  const cars = useMemo(() => new CarMeshes(city.kinds), [city]);
+export default function Cars({ city, future }: { city: City; future: Future }) {
+  const cars = useMemo(() => new CarMeshes(city.kinds, future), [city, future]);
   useEffect(() => () => cars.dispose(), [cars]);
   useFrame(({ clock }, delta) => {
-    playback.advance(Math.min(delta, 0.25), useApp.getState().server?.speed ?? 1);
+    cars.playback.advance(Math.min(delta, 0.25), useApp.getState().server?.speed ?? 1);
     cars.update(clock.elapsedTime);
   }, -2); // before the camera, which follows a car
   return <primitive object={cars.group} />;

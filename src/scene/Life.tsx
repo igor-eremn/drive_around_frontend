@@ -5,7 +5,7 @@ import { Polyline } from "../city/polyline";
 import type { City } from "../city/types";
 import { useApp } from "../store";
 import { MeshBuilder } from "./meshBuilder";
-import { paintMaterial } from "./paintMaterial";
+import { paperMaterial } from "./paper";
 import { seeded } from "./palette";
 
 // Pedestrians, boats and the Ferris wheel. They are scenery: the browser moves
@@ -43,7 +43,7 @@ class LifeMeshes {
       }
     });
 
-    const material = paintMaterial();
+    const material = paperMaterial({ folds: true, painted: true, solid: true });
     this.people = new THREE.InstancedMesh(person(), material, this.walkers.length);
     const clothes = ["#d6453d", "#2f6fb3", "#f2b632", "#f7f7f4", "#3f4750", "#6d8f7a", "#b77aa5", "#e8803a"].map((c) => new THREE.Color(c));
     this.walkers.forEach((_, i) => this.people.setColorAt(i, clothes[Math.floor(random() * clothes.length)]));

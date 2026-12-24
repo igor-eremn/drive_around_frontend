@@ -6,6 +6,29 @@ export type ServerState = {
   trafficAware: boolean;
   cars: number;
   maxCars: number;
+  /** What sets the second future apart, or null while there is only one. */
+  split: Split | null;
+};
+
+export type Split = {
+  kind: "close" | "avoidJams";
+  /** A link of the closed street, or whether drivers avoid jams. */
+  value: number;
+  step: number;
+  /** Trips finished before the split. */
+  trips: number;
+};
+
+/** 0 is the city as it is, 1 the changed one. */
+export type Future = 0 | 1;
+
+export type Jam = {
+  /** Car ids, from the selected car to the one the queue starts with. */
+  chain: number[];
+  why: "light" | "crossing" | "yield" | "full" | "lane" | "parking" | "loop" | "moving";
+  street: string;
+  /** Cars standing still because of the first one. */
+  held: number;
 };
 
 export type Stats = {
@@ -16,6 +39,7 @@ export type Stats = {
   avgWait: number;
   avgSpeed: number;
   flow: number[];
+  jam: Jam | null;
 };
 
 export type CarDetail = {
@@ -31,20 +55,23 @@ export type CarDetail = {
   seconds: number;
   waited: number;
   route: number[];
+  jam: Jam | null;
 };
 
 export type ServerMessage =
   | { type: "city"; data: City }
   | { type: "state"; data: ServerState }
-  | { type: "stats"; data: Stats }
-  | { type: "car"; data: CarDetail };
+  | { type: "stats"; data: { future: Future; about: Stats } }
+  | { type: "car"; data: { future: Future; about: CarDetail } }
+  | { type: "notice"; data: string };
 
-export type Command = "watch" | "speed" | "paused" | "trafficAware" | "cars" | "restart";
+export type Command = "watch" | "speed" | "paused" | "trafficAware" | "cars" | "restart" | "splitClose" | "splitAvoidJams" | "keep";
 
 export const Flag = { parked: 1, braking: 2, left: 4, right: 8, waiting: 16 } as const;
 
 /** Everything that moves at one simulation step. */
 export type Frame = {
+  future: Future;
   step: number;
   /** By junction: phase << 2 | light, where light is 0 red, 1 yellow, 2 green. */
   lights: Uint8Array;
@@ -53,13 +80,15 @@ export type Frame = {
   flags: Uint8Array;
 };
 
+const HEADER = 9;
+
 export function decodeFrame(buffer: ArrayBuffer): Frame {
   const view = new DataView(buffer);
   const junctions = view.getUint16(4, true);
   const cars = view.getUint16(6, true);
   const poses = new Float32Array(cars * 4);
   const flags = new Uint8Array(cars);
-  let at = 8 + junctions;
+  let at = HEADER + junctions;
   for (let i = 0; i < cars; i++, at += 8) {
     poses[i * 4] = view.getInt16(at, true) / 25;
     poses[i * 4 + 1] = view.getInt16(at + 2, true) / 25;
@@ -67,5 +96,5 @@ export function decodeFrame(buffer: ArrayBuffer): Frame {
     poses[i * 4 + 3] = (view.getUint16(at + 5, true) / 65536) * Math.PI * 2;
     flags[i] = view.getUint8(at + 7);
   }
-  return { step: view.getUint32(0, true), lights: new Uint8Array(buffer, 8, junctions), poses, flags };
+  return { future: view.getUint8(8) as Future, step: view.getUint32(0, true), lights: new Uint8Array(buffer, HEADER, junctions), poses, flags };
 }

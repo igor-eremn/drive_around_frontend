@@ -4,6 +4,7 @@ import { Playback } from "./playback.ts";
 import { decodeFrame, type Frame } from "./protocol.ts";
 
 const frame = (step: number, x: number, heading = 0): Frame => ({
+  future: 0,
   step,
   lights: new Uint8Array(1),
   poses: new Float32Array([x, 0, 0, heading]),
@@ -43,17 +44,19 @@ test("a restart starts over", () => {
 });
 
 test("decodes the binary layout", () => {
-  const bytes = new DataView(new ArrayBuffer(8 + 1 + 8));
+  const bytes = new DataView(new ArrayBuffer(9 + 1 + 8));
   bytes.setUint32(0, 9, true);
   bytes.setUint16(4, 1, true);
   bytes.setUint16(6, 1, true);
-  bytes.setUint8(8, 6);
-  bytes.setInt16(9, -20310, true);
-  bytes.setInt16(11, 15000, true);
-  bytes.setUint8(13, 160);
-  bytes.setUint16(14, 49152, true);
-  bytes.setUint8(16, 2);
+  bytes.setUint8(8, 1);
+  bytes.setUint8(9, 6);
+  bytes.setInt16(10, -20310, true);
+  bytes.setInt16(12, 15000, true);
+  bytes.setUint8(14, 160);
+  bytes.setUint16(15, 49152, true);
+  bytes.setUint8(17, 2);
   const f = decodeFrame(bytes.buffer);
+  assert.equal(f.future, 1);
   assert.equal(f.step, 9);
   assert.equal(f.lights[0], 6);
   assert.ok(Math.abs(f.poses[0] + 812.4) < 0.01);

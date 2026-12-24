@@ -3,9 +3,11 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { Polyline } from "../city/polyline";
 import type { City } from "../city/types";
-import { playback } from "../net/playback";
+import { playbackOf } from "../net/playback";
+import type { Future } from "../net/protocol";
 import { MeshBuilder } from "./meshBuilder";
 import { lightColors, palette } from "./palette";
+import { inFuture, paperMaterial } from "./paper";
 
 const OFF = new THREE.Color("#23282c");
 const ON = lightColors.map((c) => new THREE.Color(c));
@@ -19,7 +21,10 @@ class SignalMeshes {
   private readonly heads: { node: number; phase: number }[] = [];
   private readonly shown: number[] = [];
 
-  constructor(city: City) {
+  private readonly future: Future;
+
+  constructor(city: City, future: Future) {
+    this.future = future;
     const posts = new MeshBuilder();
     const lampAt: THREE.Matrix4[] = [];
     const barAt: THREE.Matrix4[] = [];
@@ -45,23 +50,25 @@ class SignalMeshes {
       this.shown.push(-1);
     }
 
-    const post = new THREE.Mesh(posts.build(), new THREE.MeshLambertMaterial({ vertexColors: true }));
+    const post = new THREE.Mesh(posts.build(), paperMaterial({ folds: true }));
     post.castShadow = true;
-    this.lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.36, 0.36), new THREE.MeshBasicMaterial({ toneMapped: false }), lampAt.length);
+    this.lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.36, 0.36), inFuture(new THREE.MeshBasicMaterial({ toneMapped: false }), future), lampAt.length);
     this.bars = new THREE.InstancedMesh(
       new THREE.BoxGeometry(0.7, 0.02, 1),
-      new THREE.MeshBasicMaterial({ toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
+      inFuture(new THREE.MeshBasicMaterial({ toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), future),
       barAt.length,
     );
     lampAt.forEach((m, i) => this.lamps.setMatrixAt(i, m));
     barAt.forEach((m, i) => this.bars.setMatrixAt(i, m));
+    post.visible = future === 0; // both futures share the posts
     this.group.add(post, this.lamps, this.bars);
   }
 
   update() {
+    const { lights } = playbackOf(this.future);
     let changed = false;
     this.heads.forEach(({ node, phase }, i) => {
-      const state = playback.lights[node] ?? 0;
+      const state = lights[node] ?? 0;
       const light = state >> 2 === phase ? state & 3 : 0;
       if (this.shown[i] === light) return;
       this.shown[i] = light;
@@ -84,8 +91,8 @@ class SignalMeshes {
   }
 }
 
-export default function Signals({ city }: { city: City }) {
-  const signals = useMemo(() => new SignalMeshes(city), [city]);
+export default function Signals({ city, future }: { city: City; future: Future }) {
+  const signals = useMemo(() => new SignalMeshes(city, future), [city, future]);
   useEffect(() => () => signals.dispose(), [signals]);
   useFrame(() => signals.update());
   return <primitive object={signals.group} />;

@@ -38,7 +38,7 @@ export function addRoadDetails(m: MeshBuilder, city: City, lift: number) {
       return [px, h, py];
     };
     const up: P3 = [0, 1, 0];
-    m.quad(p(-13, -1.4), p(13, -1.4), p(7.5, 1.4), p(-7.5, 1.4), up, palette.asphalt);
+    m.quad(p(-13, -1.4), p(13, -1.4), p(7.5, 1.4), p(-7.5, 1.4), up, palette.avenue);
     m.quad(p(-7, 1.05, 0.21), p(7, 1.05, 0.21), p(7, 1.25, 0.21), p(-7, 1.25, 0.21), up, palette.centerPaint);
   }
 
@@ -156,7 +156,7 @@ function stadium(m: MeshBuilder, { x, y, angle }: Landmark) {
       m.quad(ring(i, a0, b0, h0), ring(i + 1, a0, b0, h0), ring(i + 1, a1, b1, h1), ring(i, a1, b1, h1), [-nx * 0.6, 0.8, -ny * 0.6], color);
     }
     m.quad(ring(i, 33, 22, GROUND), ring(i + 1, 33, 22, GROUND), ring(i + 1, 33, 22, 1.2), ring(i, 33, 22, 1.2), [-nx, 0, -ny], palette.concrete);
-    m.quad(ring(i, 54, 43, GROUND), ring(i + 1, 54, 43, GROUND), ring(i + 1, 54, 43, 19), ring(i, 54, 43, 19), [nx, 0, ny], i % 2 ? "#f1ede3" : "#d9d4c7", 0.75);
+    m.quad(ring(i, 54, 43, GROUND), ring(i + 1, 54, 43, GROUND), ring(i + 1, 54, 43, 19), ring(i, 54, 43, 19), [nx, 0, ny], i % 2 ? "#f1ede3" : "#d9d4c7");
     m.quad(ring(i, 54, 43, 19), ring(i + 1, 54, 43, 19), ring(i + 1, 42, 31, 21), ring(i, 42, 31, 21), [0, 1, 0], "#f6f3ec");
     m.quad(ring(i, 54, 43, 18.6), ring(i + 1, 54, 43, 18.6), ring(i + 1, 42, 31, 20.6), ring(i, 42, 31, 20.6), [0, -1, 0], "#c9c4b8");
   }
@@ -165,15 +165,15 @@ function stadium(m: MeshBuilder, { x, y, angle }: Landmark) {
 function church(m: MeshBuilder, { x, y, angle }: Landmark) {
   const at = frame(x, y, angle);
   const [stone, slate] = ["#efe6d3", "#5f6f7c"];
-  m.box(x, y, 26, 11, angle, GROUND, 10, stone, stone, "none", 0.78);
+  m.box(x, y, 26, 11, angle, GROUND, 10, stone, stone);
   gable(m, x, y, 26, 11, angle, 10, slate, stone);
   const [cx, cy] = at(4, 0);
-  m.box(cx, cy, 8, 20, angle, GROUND, 9.5, stone, slate, "none", 0.78);
+  m.box(cx, cy, 8, 20, angle, GROUND, 9.5, stone, slate);
   for (let i = 0; i < 5; i++) {
     for (const v of [-5.55, 5.55]) m.box(...at(-10 + i * 3, v), 1, 0.12, angle, 3, 7.4, "#6d8fa3");
   }
   const [tx, ty] = at(-15, 0);
-  m.box(tx, ty, 6.5, 6.5, angle, GROUND, 21, stone, stone, "none", 0.78);
+  m.box(tx, ty, 6.5, 6.5, angle, GROUND, 21, stone, stone);
   for (const [u, v, w, d] of [[-18.3, 0, 0.12, 1.8], [-11.7, 0, 0.12, 1.8], [-15, -3.3, 1.8, 0.12], [-15, 3.3, 1.8, 0.12]]) {
     m.box(...at(u, v), w, d, angle, 15.5, 19, "#4b5964");
   }

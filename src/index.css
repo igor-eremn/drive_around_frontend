@@ -1,14 +1,15 @@
 @tailwind base;
 
-/* The interface borrows from road signs: white regulatory plates for controls,
-   a green guide sign for the car being followed, Overpass for lettering. */
+/* The interface is printed like the map: white cards, one ink, yellow for
+   whatever is switched on, red only for jams and closures. */
 :root {
-  --plate: #ffffff;
-  --ink: #17201c;
-  --quiet: #55615b;
-  --green: #00664d;
-  --amber: #ffb81c;
-  font-family: "Overpass", "Highway Gothic", system-ui, sans-serif;
+  --card: #ffffff;
+  --ink: #1f2c75;
+  --quiet: #5b659c;
+  --mist: #e3e7f1;
+  --yellow: #ffcf24;
+  --red: #d3122d;
+  font-family: "Sofia Sans Semi Condensed", "Arial Narrow", system-ui, sans-serif;
   color: var(--ink);
 }
 
@@ -17,7 +18,7 @@ body,
 #root {
   height: 100%;
   overflow: hidden;
-  background: #cfe6f2;
+  background: #17514f;
 }
 
 .hud {
@@ -25,12 +26,12 @@ body,
   inset: 0;
   padding: 16px;
   pointer-events: none;
-  font-size: 15px;
-  line-height: 1.35;
+  font-size: 17px;
+  line-height: 1.3;
 }
 .hud > *,
 .right > *,
-.bottom > .plate {
+.bottom > .card {
   pointer-events: auto;
 }
 .hud .right,
@@ -38,23 +39,19 @@ body,
   pointer-events: none;
 }
 
-.plate {
-  background: var(--plate);
-  border-radius: 8px;
-  /* The inset line every road sign has. */
-  box-shadow:
-    inset 0 0 0 3px var(--plate),
-    inset 0 0 0 5px var(--ink),
-    0 6px 18px rgb(23 32 28 / 0.22);
+.card {
+  background: var(--card);
+  border: 2px solid var(--ink);
+  /* A sheet lying on the map, not floating above it. */
+  box-shadow: 4px 4px 0 rgb(31 44 117 / 0.28);
 }
 
 .hud button {
-  border-radius: 4px;
   font-weight: 700;
   white-space: nowrap;
 }
-.hud :is(button, input):focus-visible {
-  outline: 3px solid var(--amber);
+:is(.hud, .split) :is(button, input, .grip):focus-visible {
+  outline: 3px solid var(--red);
   outline-offset: 2px;
 }
 .hud button:disabled {
@@ -65,26 +62,70 @@ body,
   position: absolute;
   top: 16px;
   left: 16px;
-  width: 232px;
-  padding: 16px 18px;
+  width: 250px;
+  padding: 12px 16px 14px;
 }
-.city dl > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
+.city.wide {
+  width: 372px;
 }
-.city dt {
+.city table {
+  width: 100%;
+}
+.city th {
   color: var(--quiet);
+  font-weight: 400;
+  text-align: left;
 }
-.city dd {
+.city tbody th {
+  white-space: nowrap;
+}
+.city thead th {
+  color: var(--ink);
+  font-weight: 700;
+  line-height: 1.1;
+  vertical-align: bottom;
+}
+.city td,
+.city thead th {
+  padding-left: 14px;
+  text-align: right;
+}
+.city td {
+  white-space: nowrap;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
+.city .note {
+  margin-top: 8px;
+  color: var(--quiet);
+  font-size: 15px;
+}
+.keep {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.keep button {
+  flex: 1;
+  padding: 5px 10px;
+  border: 2px solid var(--ink);
+}
+.hud button.worst {
+  margin-top: 8px;
+  color: var(--red);
+  text-align: left;
+  white-space: normal;
+}
 .disclosure {
-  margin-top: 10px;
+  display: block;
+  margin-top: 8px;
+}
+.worst,
+.disclosure,
+.jam button {
   text-decoration: underline;
   text-decoration-thickness: 2px;
-  text-underline-offset: 4px;
+  text-underline-offset: 3px;
 }
 .settings {
   display: grid;
@@ -109,7 +150,7 @@ body,
 .settings .solid {
   padding: 8px;
   background: var(--ink);
-  color: var(--plate);
+  color: var(--card);
 }
 
 .right {
@@ -123,42 +164,35 @@ body,
 .find {
   display: flex;
   gap: 4px;
-  padding: 10px 12px;
+  padding: 6px 8px;
 }
 .find input {
-  width: 116px;
+  width: 120px;
   padding: 4px 8px;
-  border-radius: 4px;
+}
+.find input::placeholder {
+  color: var(--quiet);
 }
 .find button,
 .bar button {
-  padding: 6px 12px;
+  padding: 5px 12px;
 }
-.find button:not(:disabled):hover,
-.bar button:hover {
-  background: #e8ebe6;
+:is(.find, .bar, .keep) button:not(:disabled):hover {
+  background: var(--mist);
 }
 
 .sign {
   width: 340px;
   max-width: calc(100vw - 32px);
-  color: #fff;
 }
 .sign header {
   display: flex;
   justify-content: space-between;
-  align-items: end;
-  padding: 0 10px;
-}
-.sign .tab,
-.sign header button {
-  background: var(--green);
-  padding: 5px 14px 3px;
-  border-radius: 8px 8px 0 0;
+  align-items: center;
+  padding: 5px 16px;
+  background: var(--yellow);
+  border-bottom: 2px solid var(--ink);
   font-weight: 700;
-}
-.sign header button {
-  padding: 7px 9px;
 }
 .sign header svg {
   width: 14px;
@@ -167,24 +201,15 @@ body,
   stroke-width: 2.6;
 }
 .sign .panel {
-  padding: 18px 20px 16px;
-  border-radius: 12px;
-  background: var(--green);
-  box-shadow:
-    inset 0 0 0 4px var(--green),
-    inset 0 0 0 7px #fff,
-    0 8px 22px rgb(23 32 28 / 0.28);
+  padding: 12px 16px 14px;
 }
 .sign .where {
   display: flex;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 6px;
-  font-size: 25px;
-  line-height: 1.15;
-}
-.sign .where strong {
-  font-weight: 700;
+  margin-bottom: 4px;
+  font-size: 28px;
+  line-height: 1.1;
 }
 .sign .where strong + strong {
   white-space: nowrap;
@@ -192,20 +217,20 @@ body,
 .sign p {
   font-variant-numeric: tabular-nums;
 }
+.sign .jam {
+  margin-top: 8px;
+  color: var(--red);
+}
+.sign .twin {
+  margin-top: 8px;
+}
 .sign .cameras {
   display: flex;
   gap: 4px;
-  margin: 12px 0 0 -10px;
+  margin: 10px 0 0 -10px;
 }
 .sign .cameras button {
-  padding: 4px 10px 2px;
-}
-.sign .cameras button:hover {
-  background: rgb(255 255 255 / 0.16);
-}
-.sign .cameras button[aria-pressed="true"] {
-  background: #fff;
-  color: var(--green);
+  padding: 3px 10px;
 }
 
 .bottom {
@@ -218,8 +243,8 @@ body,
 .bar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 10px 12px;
+  gap: 4px;
+  padding: 6px 8px;
 }
 .bar .play {
   display: flex;
@@ -236,14 +261,25 @@ body,
   display: flex;
   gap: 2px;
 }
-.bar button[aria-pressed="true"] {
-  background: var(--ink);
-  color: var(--plate);
+.hud button[aria-pressed="true"] {
+  background: var(--yellow);
+}
+.what-if {
+  position: relative;
+}
+.menu {
+  position: absolute;
+  right: -8px;
+  bottom: calc(100% + 14px);
+  display: grid;
+  padding: 6px;
+}
+.menu button {
+  text-align: left;
 }
 .hint {
   padding: 4px 12px;
-  border-radius: 4px;
-  background: rgb(255 255 255 / 0.8);
+  background: var(--card);
   text-align: center;
 }
 .notice {
@@ -255,22 +291,74 @@ body,
   font-weight: 700;
 }
 
+.split {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 3px solid var(--red);
+  margin-left: -1.5px;
+  pointer-events: none;
+  font-size: 19px;
+  font-weight: 700;
+}
+.split .side {
+  position: absolute;
+  bottom: 96px;
+  padding: 3px 12px;
+  background: var(--card);
+  border: 2px solid var(--ink);
+  white-space: nowrap;
+}
+.split .left {
+  right: 14px;
+}
+.split .right-side {
+  left: 11px;
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+}
+.split .grip {
+  position: absolute;
+  top: 50%;
+  left: -24px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--red);
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+.split svg {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.4;
+  padding: 9px;
+}
+
 @media (max-width: 720px) {
   .hud {
-    font-size: 14px;
+    font-size: 15px;
   }
   .city {
     top: auto;
-    bottom: 84px;
-    width: 196px;
-    padding: 12px 14px;
+    bottom: 132px;
+    width: 206px;
+    padding: 10px 12px;
   }
-  .hint {
+  .city.wide {
+    width: 300px;
+  }
+  .split .side,
+  .bottom .hint {
     display: none;
   }
   .bar {
+    flex-wrap: wrap;
+    justify-content: center;
     gap: 2px;
-    padding: 8px;
   }
   .bar button {
     padding: 6px 9px;

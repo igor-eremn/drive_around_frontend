@@ -1,6 +1,6 @@
 import { useApp } from "../store";
-import { playback } from "./playback";
-import { decodeFrame, type Command, type ServerMessage } from "./protocol";
+import { playbackOf } from "./playback";
+import { decodeFrame, type Command, type Future, type ServerMessage } from "./protocol";
 
 const URL = import.meta.env.VITE_BACKEND_WS_URL ?? "ws://localhost:8080/ws";
 const RETRY_MS = 1500;
@@ -11,8 +11,8 @@ export function send(type: Command, value = 0) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, value }));
 }
 
-export function selectCar(id: number | null) {
-  useApp.setState((s) => ({ selected: id, detail: null, camera: id === null ? "free" : s.camera }));
+export function selectCar(id: number | null, future: Future = useApp.getState().future) {
+  useApp.setState((s) => ({ selected: id, future, details: [null, null], camera: id === null ? "free" : s.camera }));
   send("watch", id ?? -1);
 }
 
@@ -31,7 +31,10 @@ export function connect(): () => void {
     };
     ws.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
       if (typeof data === "string") receive(JSON.parse(data) as ServerMessage);
-      else playback.push(decodeFrame(data));
+      else {
+        const frame = decodeFrame(data);
+        playbackOf(frame.future).push(frame);
+      }
     };
     ws.onclose = () => {
       if (stopped) return;
@@ -56,14 +59,30 @@ function receive(message: ServerMessage) {
       useApp.setState((s) => ({ city: s.city ?? message.data }));
       break;
     case "state":
+      // The changed future ends, or starts at the present.
+      if (!message.data.split) {
+        playbackOf(1).clear();
+        useApp.setState((s) => ({ future: 0, stats: [s.stats[0], null], details: [s.details[0], null] }));
+      } else if (useApp.getState().server?.split?.step !== message.data.split.step) {
+        playbackOf(1).clear();
+        useApp.setState({ closing: false });
+      }
       useApp.setState({ server: message.data });
       if ((useApp.getState().selected ?? 0) >= message.data.cars) selectCar(null);
       break;
     case "stats":
-      useApp.setState({ stats: message.data });
+      useApp.setState((s) => ({ stats: replace(s.stats, message.data.future, message.data.about) }));
       break;
     case "car":
-      if (message.data.id === useApp.getState().selected) useApp.setState({ detail: message.data });
+      if (message.data.about.id !== useApp.getState().selected) break;
+      useApp.setState((s) => ({ details: replace(s.details, message.data.future, message.data.about) }));
+      break;
+    case "notice":
+      useApp.setState({ notice: message.data });
       break;
   }
+}
+
+function replace<T>(pair: [T, T], future: Future, value: T): [T, T] {
+  return future === 0 ? [value, pair[1]] : [pair[0], value];
 }

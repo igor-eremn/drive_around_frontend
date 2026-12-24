@@ -1,4 +1,4 @@
-import type { Frame } from "./protocol.ts";
+import type { Frame, Future } from "./protocol.ts";
 
 const STEPS_PER_SECOND = 10;
 
@@ -25,6 +25,15 @@ export class Playback {
       this.count = frame.flags.length;
       this.poses = frame.poses.slice();
     }
+  }
+
+  /** Forgets everything received. */
+  clear() {
+    this.frames = [];
+    this.count = 0;
+    this.poses = new Float32Array(0);
+    this.flags = new Uint8Array(0);
+    this.lights = new Uint8Array(0);
   }
 
   /** Moves time forward and updates poses, flags and lights. */
@@ -61,4 +70,6 @@ export class Playback {
   }
 }
 
-export const playback = new Playback();
+const futures = [new Playback(), new Playback()];
+
+export const playbackOf = (future: Future) => futures[future];

@@ -1,14 +1,18 @@
 import { LANE_WIDTH, Polyline } from "../city/polyline";
 import type { City, Road } from "../city/types";
 import { addRoadDetails } from "./detailGeometry";
-import { MeshBuilder } from "./meshBuilder";
+import { MeshBuilder, type P3 } from "./meshBuilder";
+import { SHEET, SHEET_BOTTOM } from "./mapSheet";
 import { palette } from "./palette";
 
 const WATER_LEVEL = -3.5;
-const EDGE = 2600; // how far the land reaches; fog hides it long before
 const PAVEMENT = 0.15;
 // Ramps and expressway ends cross the pavement, so they sit just above it.
 const OVER_PAVEMENT = 0.22;
+
+const roadInk = (road: Road) =>
+  road.class === "highway" || road.class === "ramp" ? palette.highway : road.class === "boulevard" ? palette.boulevard : road.class === "avenue" || road.class === "ring" ? palette.avenue : palette.street;
+const RANK = ["street", "ring", "avenue", "boulevard"];
 
 const elevated = (road: Road) => road.class === "highway" || road.class === "ramp";
 
@@ -18,16 +22,30 @@ export function buildGround(city: City) {
   const river = new Polyline(city.river.path);
   const bank = city.river.width / 2;
 
-  m.strip(river, 0, river.length, -bank, bank, palette.water, WATER_LEVEL);
-  const samples = river.between(0, river.length);
+  // The sheet is cut along the river, which leaves it at both short edges.
+  const samples = river.between(0, river.length).filter((s) => Math.abs(s.x) < SHEET.x + 12);
+  for (const s of [samples[0], samples[samples.length - 1]]) s.x = Math.sign(s.x) * SHEET.x;
   for (let i = 1; i < samples.length; i++) {
     const [a, b] = [samples[i - 1], samples[i]];
     for (const side of [-1, 1]) {
       const [ax, ay] = [a.x + a.rx * bank * side, a.y + a.ry * bank * side];
       const [bx, by] = [b.x + b.rx * bank * side, b.y + b.ry * bank * side];
       const land = -0.05;
-      m.quad([ax, land, ay], [bx, land, by], [bx, land, side * EDGE], [ax, land, side * EDGE], [0, 1, 0], palette.grass);
-      m.quad([ax, WATER_LEVEL, ay], [bx, WATER_LEVEL, by], [bx, land, by], [ax, land, ay], [-a.rx * side, 0, -a.ry * side], palette.bank, 0.7);
+      m.quad([ax, land, ay], [bx, land, by], [bx, land, side * SHEET.y], [ax, land, side * SHEET.y], [0, 1, 0], palette.grass, undefined, "none");
+      m.quad([ax, SHEET_BOTTOM, side * SHEET.y], [bx, SHEET_BOTTOM, side * SHEET.y], [bx, land, side * SHEET.y], [ax, land, side * SHEET.y], [0, 0, side], palette.grass, undefined, "ends");
+      m.quad([ax, WATER_LEVEL, ay], [bx, WATER_LEVEL, by], [bx, land, by], [ax, land, ay], [-a.rx * side, 0, -a.ry * side], palette.bank, undefined, "ends");
+    }
+  }
+
+  for (let i = 1; i < samples.length; i++) {
+    const at = (s: (typeof samples)[number], side: number): P3 => [s.x + s.rx * bank * side, WATER_LEVEL, s.y + s.ry * bank * side];
+    m.quad(at(samples[i - 1], -1), at(samples[i], -1), at(samples[i], 1), at(samples[i - 1], 1), [0, 1, 0], palette.water, undefined, "none");
+  }
+  // The short edges of the sheet.
+  for (const s of [samples[0], samples[samples.length - 1]]) {
+    const side = Math.sign(s.x);
+    for (const [from, to, top] of [[-SHEET.y, s.y - bank, -0.05], [s.y - bank, s.y + bank, WATER_LEVEL], [s.y + bank, SHEET.y, -0.05]]) {
+      m.quad([s.x, SHEET_BOTTOM, from], [s.x, SHEET_BOTTOM, to], [s.x, top, to], [s.x, top, from], [side, 0, 0], palette.grass);
     }
   }
 
@@ -41,10 +59,13 @@ export function buildGround(city: City) {
   }
 
   const rampEnds = city.roads.filter(elevated).flatMap((r) => [r.path.slice(0, 3), r.path.slice(-3)]);
+  // A junction takes the colour of its most important street.
+  const rank = city.junctions.map(() => 0);
+  for (const link of city.links) rank[link.node] = Math.max(rank[link.node], RANK.indexOf(city.roads[link.road].class));
   for (const j of city.junctions) {
     const [x, y, z] = j.outline;
     const meetsRamp = rampEnds.some((p) => Math.hypot(p[0] - x, p[1] - y) < 40);
-    m.polygon(j.outline, z > 1 ? z : meetsRamp ? OVER_PAVEMENT : 0, z > 1 ? palette.highway : palette.asphalt);
+    m.polygon(j.outline, z > 1 ? z : meetsRamp ? OVER_PAVEMENT : 0, z > 1 ? palette.highway : [palette.street, palette.avenue, palette.avenue, palette.boulevard][rank[city.junctions.indexOf(j)]]);
   }
 
   for (const road of city.roads) {
@@ -54,14 +75,14 @@ export function buildGround(city: City) {
     for (const s of [0, line.length]) {
       const p = line.at(s);
       const top = (elevated(road) ? Math.max(p.z, OVER_PAVEMENT) : 0) - 0.01;
-      m.box(p.x, p.y, 1, w * 2, Math.atan2(-p.rx, p.ry), top - 0.01, top, elevated(road) ? palette.highway : palette.asphalt);
+      m.box(p.x, p.y, 1, w * 2, Math.atan2(-p.rx, p.ry), top - 0.01, top, roadInk(road));
     }
     if (elevated(road)) {
       m.strip(line, 0, line.length, -w, w, palette.highway, 0, OVER_PAVEMENT);
       continue;
     }
     // Tuck the edge under the pavement so no gap shows on curves.
-    m.strip(line, 0, line.length, -w - 0.5, w + 0.5, palette.asphalt);
+    m.strip(line, 0, line.length, -w - 0.5, w + 0.5, roadInk(road));
     if (road.median >= 3) {
       m.rail(line, 3, line.length - 3, 0, road.median - 0.6, 0, 0.25, palette.lawn);
     } else if (road.median > 0) {
@@ -177,7 +198,7 @@ export function buildStructures(city: City) {
       const clear = streets.every(({ road: r, line: l }) => l.distanceTo(p.x, p.y) > r.halfWidth + 1.5);
       if (p.z < 2.5 || !clear) continue;
       const angle = Math.atan2(-p.rx, p.ry);
-      m.box(p.x, p.y, 1.6, Math.max(1.6, road.halfWidth * 0.7), angle, 0, p.z - 1.6, palette.concrete, palette.concrete, "none", 0.7);
+      m.box(p.x, p.y, 1.6, Math.max(1.6, road.halfWidth * 0.7), angle, 0, p.z - 1.6, palette.concrete, palette.concrete);
       m.box(p.x, p.y, 2, road.halfWidth * 1.8, angle, p.z - 1.8, p.z - 0.6, palette.concrete);
     }
   }

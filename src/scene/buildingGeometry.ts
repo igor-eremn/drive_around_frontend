@@ -1,11 +1,9 @@
-import * as THREE from "three";
 import type { City } from "../city/types";
 import { GLASS_WALL, MeshBuilder, type P3 } from "./meshBuilder";
 import { facades, glassTowers, seeded } from "./palette";
 
 export const FLOOR_HEIGHT = 3.2;
 const BASE = 0.15;
-const SHADE = 0.72; // walls darken toward the ground, like soft contact shadow
 
 const AWNINGS = ["#c8493a", "#2f7f79", "#e0a93b", "#4a6c9b", "#f1ece0"];
 
@@ -26,7 +24,7 @@ export function buildBuildings(city: City) {
     }
 
     if (floors <= 4 && random() < 0.6) {
-      m.box(x, y, w, d, angle, BASE, height, wall, wall, "grid", SHADE);
+      m.box(x, y, w, d, angle, BASE, height, wall, wall, "grid");
       gable(m, x, y, w, d, angle, height, roof, wall);
       m.box(...local(w * 0.25, d * 0.15), 1, 1, angle, height, height + d * 0.32 + 0.8, roof);
       if (w > 14) {
@@ -47,7 +45,7 @@ export function buildBuildings(city: City) {
       const windows = glass ? "glass" : "grid";
       const base = BASE + FLOOR_HEIGHT * 4;
       const upper = BASE + FLOOR_HEIGHT * Math.round(floors * 0.75);
-      m.box(x, y, w, d, angle, BASE, base, wall, roof, "grid", SHADE);
+      m.box(x, y, w, d, angle, BASE, base, wall, roof, "grid");
       m.box(x, y, w * 0.84, d * 0.84, angle, base, upper, skin, cap, windows);
       m.box(x, y, w * 0.62, d * 0.62, angle, upper, height, skin, cap, windows);
       m.box(x, y, 3.4, 3.4, angle, height, height + 3, cap);
@@ -55,7 +53,7 @@ export function buildBuildings(city: City) {
       continue;
     }
 
-    m.box(x, y, w, d, angle, BASE, height, wall, random() < 0.15 ? "#8fb072" : roof, "grid", SHADE);
+    m.box(x, y, w, d, angle, BASE, height, wall, random() < 0.15 ? "#8fb072" : roof, "grid");
     parapet(m, x, y, w, d, angle, height, wall);
     if (floors >= 4 && random() < 0.4) {
       for (let floor = 1; floor < floors; floor++) {
@@ -115,37 +113,28 @@ export function gable(m: MeshBuilder, x: number, y: number, w: number, d: number
   }
 }
 
-/** Vertex-coloured walls with windows drawn in the shader: no extra geometry. */
-export function buildingMaterial() {
-  const material = new THREE.MeshLambertMaterial({ vertexColors: true });
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec2 facade;\nvarying vec2 vFacade;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFacade = facade;");
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vFacade;")
-      .replace(
-        "#include <color_fragment>",
-        `#include <color_fragment>
-        if (vFacade.x >= 0.0) {
-          bool curtain = vFacade.x >= ${GLASS_WALL.toFixed(1)};
-          vec2 wall = vec2(curtain ? vFacade.x - ${GLASS_WALL.toFixed(1)} : vFacade.x, vFacade.y);
-          vec2 cell = vec2(curtain ? 1.8 : 2.7, ${FLOOR_HEIGHT.toFixed(1)});
-          vec2 grid = (wall - vec2(0.0, ${BASE})) / cell;
-          vec2 blur = max(fwidth(grid), vec2(0.001));
-          vec2 f = fract(grid);
-          bool shop = grid.y < 1.0;
-          vec2 lo = shop ? vec2(0.08, 0.05) : vec2(0.26, 0.28);
-          vec2 hi = shop ? vec2(0.92, 0.72) : vec2(0.74, 0.82);
-          if (curtain) { lo = vec2(0.05, 0.14); hi = vec2(0.95, 0.98); }
-          vec2 inside = smoothstep(lo - blur, lo + blur, f) * (1.0 - smoothstep(hi - blur, hi + blur, f));
-          // Too far away to resolve: use the average instead of flickering.
-          float far = smoothstep(0.35, 0.9, max(blur.x, blur.y));
-          float glass = mix(inside.x * inside.y, (hi.x - lo.x) * (hi.y - lo.y), far);
-          float pane = mix(fract(sin(dot(floor(grid), vec2(12.99, 78.23))) * 43758.5), 0.5, far);
-          diffuseColor.rgb = mix(diffuseColor.rgb, curtain ? mix(vec3(0.13, 0.27, 0.34), vec3(0.3, 0.5, 0.58), pane) : mix(vec3(0.07, 0.14, 0.2), vec3(0.22, 0.36, 0.46), pane), glass * 0.85);
-        }`,
-      );
-  };
-  return material;
-}
+/** Windows are printed in the shader: no extra geometry. */
+export const WINDOWS = /* glsl */ `
+if (vFacade.x >= 0.0) {
+  bool curtain = vFacade.x >= ${GLASS_WALL.toFixed(1)};
+  vec2 wall = vec2(curtain ? vFacade.x - ${GLASS_WALL.toFixed(1)} : vFacade.x, vFacade.y);
+  vec2 cell = vec2(curtain ? 1.8 : 2.7, ${FLOOR_HEIGHT.toFixed(1)});
+  vec2 grid = (wall - vec2(0.0, ${BASE})) / cell;
+  vec2 blur = max(fwidth(grid), vec2(0.001));
+  vec2 f = fract(grid);
+  bool shop = grid.y < 1.0;
+  vec2 lo = shop ? vec2(0.08, 0.05) : vec2(0.28, 0.28);
+  vec2 hi = shop ? vec2(0.92, 0.72) : vec2(0.72, 0.8);
+  if (curtain) { lo = vec2(0.05, 0.1); hi = vec2(0.95, 0.96); }
+  vec2 inside = smoothstep(lo - blur, lo + blur, f) * (1.0 - smoothstep(hi - blur, hi + blur, f));
+  // Too far away to resolve: use the average instead of flickering.
+  float far = smoothstep(0.35, 0.9, max(blur.x, blur.y));
+  float glass = mix(inside.x * inside.y, (hi.x - lo.x) * (hi.y - lo.y), far);
+  float pane = fract(sin(dot(floor(grid), vec2(12.99, 78.23))) * 43758.5);
+  vec3 blue = vec3(0.10, 0.19, 0.72);
+  vec3 lit = vec3(1.0, 0.62, 0.02);
+  vec3 pale = vec3(0.60, 0.78, 0.96);
+  vec3 sheet = curtain ? mix(pale, vec3(1.0), step(0.6, pane)) : shop ? pale : pane > 0.9 ? lit : blue;
+  sheet = mix(sheet, curtain ? vec3(0.75, 0.86, 0.97) : blue, far);
+  diffuseColor.rgb = mix(diffuseColor.rgb, sheet, glass * (curtain ? 0.7 : 0.8));
+}`;

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { City } from "./city/types";
-import type { CarDetail, ServerState, Stats } from "./net/protocol";
+import type { CarDetail, Future, ServerState, Stats } from "./net/protocol";
 
 export type CameraMode = "free" | "chase" | "top";
 
@@ -8,9 +8,21 @@ type AppState = {
   connected: boolean;
   city: City | null;
   server: ServerState | null;
-  stats: Stats | null;
-  detail: CarDetail | null;
+  /** By future. The second is null while there is only one. */
+  stats: [Stats | null, Stats | null];
+  details: [CarDetail | null, CarDetail | null];
   selected: number | null;
+  /** The future the selected car was picked in. */
+  future: Future;
+  /** Where the line between the futures is, as a share of the screen's width. */
+  splitAt: number;
+  /** Waiting for a click on the street to close. */
+  closing: boolean;
+  notice: string | null;
+  /** Looking straight down on the folded map. */
+  flat: boolean;
+  /** The camera, not a button, is changing `flat`. */
+  tilting: boolean;
   camera: CameraMode;
   showTraffic: boolean;
 };
@@ -19,9 +31,15 @@ export const useApp = create<AppState>(() => ({
   connected: false,
   city: null,
   server: null,
-  stats: null,
-  detail: null,
+  stats: [null, null],
+  details: [null, null],
   selected: null,
+  future: 0,
+  splitAt: 0.5,
+  closing: false,
+  notice: null,
+  flat: false,
+  tilting: false,
   camera: "free",
   showTraffic: false,
 }));
