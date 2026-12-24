@@ -1,0 +1,178 @@
+import { useEffect, useRef } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
+import { MapControls } from "@react-three/drei";
+import type { MapControls as MapControlsImpl } from "three-stdlib";
+import * as THREE from "three";
+import { playback } from "../net/playback";
+import { selectCar } from "../net/connection";
+import { useApp } from "../store";
+
+// Free: drag to pan, scroll to zoom, right-drag to orbit, plus the keyboard.
+// Chase and top follow the selected car.
+
+const MIN_DISTANCE = 14;
+const MAX_DISTANCE = 1500;
+const HALF_WIDTH = 900; // how far the camera's focus may leave the center
+const HALF_HEIGHT = 700;
+const PICK_RADIUS = 26; // pixels
+
+const PAN: Record<string, [right: number, forward: number]> = {
+  KeyW: [0, 1], ArrowUp: [0, 1],
+  KeyS: [0, -1], ArrowDown: [0, -1],
+  KeyA: [-1, 0], ArrowLeft: [-1, 0],
+  KeyD: [1, 0], ArrowRight: [1, 0],
+};
+
+const UP = new THREE.Vector3(0, 1, 0);
+
+export default function CameraRig() {
+  const controls = useRef<MapControlsImpl>(null);
+  const keys = useRef(new Set<string>());
+  const look = useRef(new THREE.Vector3());
+  const goal = useRef(new THREE.Vector3());
+  const eye = useRef(new THREE.Vector3());
+  const zoom = useRef(1);
+  const settled = useRef(false);
+  const mode = useApp((s) => s.camera);
+  const selected = useApp((s) => s.selected);
+  const following = mode !== "free" && selected !== null;
+
+  useKeyboard(keys);
+  usePicking();
+
+  useEffect(() => {
+    settled.current = false;
+    // Leaving a follow camera: carry on looking at the same place.
+    if (!following && look.current.lengthSq() > 0) controls.current?.target.copy(look.current);
+  }, [following]);
+
+  useFrame(({ camera }, delta) => {
+    const dt = Math.min(delta, 0.1);
+    const held = keys.current;
+    const zooming = (held.has("KeyF") ? 1 : 0) - (held.has("KeyR") ? 1 : 0);
+
+    if (following) {
+      const k = selected * 4;
+      if (k >= playback.poses.length) return;
+      const [x, y, h, heading] = playback.poses.subarray(k, k + 4);
+      zoom.current = THREE.MathUtils.clamp(zoom.current * (1 + zooming * 1.4 * dt), 0.5, 5);
+      const [fx, fz] = [Math.cos(heading), Math.sin(heading)];
+      if (mode === "chase") {
+        eye.current.set(x - fx * 14 * zoom.current, h + 7.2 * zoom.current, y - fz * 14 * zoom.current);
+        goal.current.set(x + fx * 9, h + 1, y + fz * 9);
+      } else {
+        eye.current.set(x, h + 75 * zoom.current, y + 0.5);
+        goal.current.set(x, h, y);
+      }
+      if (!settled.current) {
+        // Start from what the free camera was looking at, so it flies there.
+        settled.current = true;
+        if (controls.current) look.current.copy(controls.current.target);
+      }
+      const ease = 1 - Math.exp(-4 * dt);
+      camera.position.lerp(eye.current, ease);
+      look.current.lerp(goal.current, 1 - Math.exp(-6 * dt));
+      camera.lookAt(look.current);
+    } else if (controls.current) {
+      steer(camera, controls.current.target, held, zooming, dt);
+      look.current.copy(controls.current.target);
+    }
+    fitDepth(camera, camera.position.distanceTo(look.current));
+  }, -1);
+
+  if (following) return null;
+  return (
+    <MapControls
+      ref={controls}
+      makeDefault
+      enableDamping
+      dampingFactor={0.1}
+      minDistance={MIN_DISTANCE}
+      maxDistance={MAX_DISTANCE}
+      maxPolarAngle={Math.PI / 2 - 0.08}
+    />
+  );
+}
+
+function steer(camera: THREE.Camera, target: THREE.Vector3, held: Set<string>, zooming: number, dt: number) {
+  const offset = camera.position.clone().sub(target);
+  let distance = offset.length();
+
+  const forward = new THREE.Vector3(-offset.x, 0, -offset.z).normalize();
+  const right = new THREE.Vector3(-forward.z, 0, forward.x);
+  for (const code of held) {
+    const pan = PAN[code];
+    if (pan) target.addScaledVector(right, pan[0] * distance * 0.8 * dt).addScaledVector(forward, pan[1] * distance * 0.8 * dt);
+  }
+  target.x = THREE.MathUtils.clamp(target.x, -HALF_WIDTH, HALF_WIDTH);
+  target.z = THREE.MathUtils.clamp(target.z, -HALF_HEIGHT, HALF_HEIGHT);
+
+  const turn = (held.has("KeyQ") ? 1 : 0) - (held.has("KeyE") ? 1 : 0);
+  if (turn !== 0) offset.applyAxisAngle(UP, turn * 1.5 * dt);
+  if (zooming !== 0) {
+    distance = THREE.MathUtils.clamp(distance * (1 + zooming * 1.4 * dt), MIN_DISTANCE, MAX_DISTANCE);
+    offset.setLength(distance);
+  }
+  camera.position.copy(target).add(offset);
+}
+
+/** Keeps depth precise at every zoom, so road markings never flicker. */
+function fitDepth(camera: THREE.Camera, distance: number) {
+  if (!(camera instanceof THREE.PerspectiveCamera)) return;
+  const near = Math.max(0.5, distance * 0.04);
+  if (Math.abs(camera.near - near) / near < 0.1) return;
+  camera.near = near;
+  camera.updateProjectionMatrix();
+}
+
+function useKeyboard(keys: React.RefObject<Set<string>>) {
+  useEffect(() => {
+    const held = keys.current;
+    const down = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.code === "Escape") selectCar(null);
+      held.add(e.code);
+    };
+    const up = (e: KeyboardEvent) => held.delete(e.code);
+    const clear = () => held.clear();
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", clear);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", clear);
+    };
+  }, [keys]);
+}
+
+/** Clicking selects the car nearest the pointer, so far-away cars are easy to hit. */
+function usePicking() {
+  const camera = useThree((s) => s.camera);
+  const canvas = useThree((s) => s.gl.domElement);
+  useEffect(() => {
+    let start: [number, number] = [0, 0];
+    const down = (e: PointerEvent) => (start = [e.clientX, e.clientY]);
+    const click = (e: MouseEvent) => {
+      if (Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 5) return; // a drag
+      const box = canvas.getBoundingClientRect();
+      const p = new THREE.Vector3();
+      let best = -1;
+      let bestDistance = PICK_RADIUS;
+      for (let id = 0; id < playback.count; id++) {
+        const k = id * 4;
+        p.set(playback.poses[k], playback.poses[k + 2] + 0.8, playback.poses[k + 1]).project(camera);
+        if (p.z > 1) continue;
+        const d = Math.hypot(box.left + ((p.x + 1) / 2) * box.width - e.clientX, box.top + ((1 - p.y) / 2) * box.height - e.clientY);
+        if (d < bestDistance) [best, bestDistance] = [id, d];
+      }
+      if (best >= 0) selectCar(best);
+    };
+    canvas.addEventListener("pointerdown", down);
+    canvas.addEventListener("click", click);
+    return () => {
+      canvas.removeEventListener("pointerdown", down);
+      canvas.removeEventListener("click", click);
+    };
+  }, [camera, canvas]);
+}
