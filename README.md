@@ -15,11 +15,16 @@ use another address, set `VITE_BACKEND_WS_URL` (default `ws://localhost:8080/ws`
 
 | Input | Action |
 |---|---|
-| Click a car | Follow it, and see what holds it up |
+| Click a car, type its number, or Surprise me | Follow it, and see what holds it up |
+| Free, Chase, Above | Choose how the camera follows the car |
+| Longest jam | Jump to the car it starts with |
 | Drag, WASD or arrows | Move |
 | Scroll, or R and F | Zoom |
 | Right-drag, or Q and E | Turn |
 | Look straight down, or Flat map | Turn the city into a plan with street names |
+| Pause, 1× to 8× | Stop time, or speed it up |
+| Show traffic | Colour streets from green (free) to red (jammed) |
+| Traffic settings | Number of cars, restart, and whether drivers avoid jams |
 | Streets | Close streets, now or on a schedule, and reopen them |
 | What if… | Split the city into two futures |
 | Drag the red line | See more of either future |
