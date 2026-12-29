@@ -11,6 +11,8 @@ import { buildCar, carShapes, MOTORBIKE } from "./carGeometry";
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const TAIL_OFF = new THREE.Color("#7a1712");
+const GROUND = new THREE.Color("#1e2024");
+const JAM = new THREE.Color("#ff1f3d");
 const TAIL_ON = new THREE.Color("#ff2414");
 
 /** Draws every car with one instanced mesh per body, plus lamps and shadows. */
@@ -22,6 +24,8 @@ class CarMeshes {
   private readonly shadows: THREE.InstancedMesh;
   private readonly kinds: number[];
   private readonly slot: number[] = []; // index within its kind's mesh
+  private readonly glow: Float32Array; // by car: 0 is a shadow, 1 the red of a jam
+  private readonly shade = new THREE.Color();
   private drawn = -1;
   readonly playback: Playback;
 
@@ -33,6 +37,7 @@ class CarMeshes {
   constructor(kinds: number[], future: Future) {
     this.playback = playbackOf(future);
     this.kinds = kinds;
+    this.glow = new Float32Array(kinds.length);
     const used = carShapes.map(() => 0);
     for (const kind of kinds) this.slot.push(used[kind]++);
 
@@ -59,9 +64,10 @@ class CarMeshes {
     const shade = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     this.shadows = new THREE.InstancedMesh(
       shade,
-      inFuture(new THREE.MeshBasicMaterial({ map: softSquare(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), future),
+      inFuture(new THREE.MeshBasicMaterial({ alphaMap: softSquare(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), future),
       kinds.length,
     );
+    kinds.forEach((_, id) => this.shadows.setColorAt(id, GROUND));
 
     for (const mesh of [...this.bodies, this.shadows, this.tails, this.blinkers]) {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -78,7 +84,7 @@ class CarMeshes {
     for (const mesh of [this.tails, this.blinkers, this.shadows]) mesh.count = count;
   }
 
-  update(time: number) {
+  update(time: number, delta: number) {
     const { poses, flags, count } = this.playback;
     const blinkOn = time % 0.8 < 0.45;
     if (count !== this.drawn) this.show(count);
@@ -102,11 +108,16 @@ class CarMeshes {
         this.blinkers.setMatrixAt(id, HIDDEN);
       }
 
-      this.offset.makeScale(length + 1.1, 1, width + 1.1).setPosition(0, 0.03, 0);
+      // Queues glow, and fade slowly, so stop-and-go traffic doesn't flicker.
+      const jammed = flags[id] & Flag.jammed ? 1 : 0;
+      this.glow[id] += (jammed - this.glow[id]) * Math.min(1, delta * (jammed ? 3 : 0.8));
+      const glow = this.glow[id];
+      this.shadows.setColorAt(id, this.shade.lerpColors(GROUND, JAM, Math.min(1, glow * 1.5)));
+      this.offset.makeScale(length + 1.1 + glow * 4, 1, width + 1.1 + glow * 3).setPosition(0, 0.03, 0);
       this.shadows.setMatrixAt(id, this.part.multiplyMatrices(this.matrix, this.offset));
     }
     for (const mesh of [...this.bodies, this.tails, this.blinkers, this.shadows]) mesh.instanceMatrix.needsUpdate = true;
-    if (this.tails.instanceColor) this.tails.instanceColor.needsUpdate = true;
+    for (const mesh of [this.tails, this.shadows]) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 
   dispose() {
@@ -128,7 +139,10 @@ function softSquare() {
   canvas.width = canvas.height = 64;
   const ctx = canvas.getContext("2d")!;
   ctx.filter = "blur(6px)";
-  ctx.fillStyle = "rgba(30, 32, 36, 0.55)";
+  // An alpha map: brighter is more solid.
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, 64, 64);
+  ctx.fillStyle = "rgb(140, 140, 140)";
   ctx.fillRect(12, 12, 40, 40);
   return new THREE.CanvasTexture(canvas);
 }
@@ -138,7 +152,7 @@ export default function Cars({ city, future }: { city: City; future: Future }) {
   useEffect(() => () => cars.dispose(), [cars]);
   useFrame(({ clock }, delta) => {
     cars.playback.advance(Math.min(delta, 0.25), useApp.getState().server?.speed ?? 1);
-    cars.update(clock.elapsedTime);
+    cars.update(clock.elapsedTime, delta);
   }, -2); // before the camera, which follows a car
   return <primitive object={cars.group} />;
 }

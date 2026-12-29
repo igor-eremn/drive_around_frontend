@@ -3,7 +3,8 @@ import type { City } from "../city/types";
 export type ServerState = {
   speed: number;
   paused: boolean;
-  trafficAware: boolean;
+  /** Percent of drivers who know where the jams are. */
+  navigation: number;
   cars: number;
   maxCars: number;
   /** What sets the second future apart, or null while there is only one. */
@@ -11,8 +12,8 @@ export type ServerState = {
 };
 
 export type Split = {
-  kind: "close" | "avoidJams";
-  /** A link of the closed street, or whether drivers avoid jams. */
+  kind: "close" | "navigation";
+  /** A link of the closed street, or the percentage of drivers with navigation. */
   value: number;
   step: number;
   /** Trips finished before the split. */
@@ -60,6 +61,8 @@ export type Stats = {
   flow: number[];
   jam: Jam | null;
   closures: Closure[];
+  /** Jams of ten cars or more. */
+  bigJams: number;
 };
 
 export type CarDetail = {
@@ -85,9 +88,9 @@ export type ServerMessage =
   | { type: "car"; data: { future: Future; about: CarDetail } }
   | { type: "notice"; data: string };
 
-export type Command = "watch" | "speed" | "paused" | "trafficAware" | "cars" | "restart" | "close" | "reopen" | "splitClose" | "splitAvoidJams" | "keep";
+export type Command = "watch" | "speed" | "paused" | "navigation" | "cars" | "restart" | "close" | "reopen" | "splitClose" | "splitNavigation" | "keep";
 
-export const Flag = { parked: 1, braking: 2, left: 4, right: 8, waiting: 16 } as const;
+export const Flag = { parked: 1, braking: 2, left: 4, right: 8, waiting: 16, jammed: 32 } as const;
 
 /** Everything that moves at one simulation step. */
 export type Frame = {

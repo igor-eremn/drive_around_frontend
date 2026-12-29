@@ -65,12 +65,14 @@ export function WhatIf() {
           <button type="button" onClick={start(() => useApp.setState({ closing: "what-if", notice: null, selected: null, camera: "free", flat: true }))}>
             a street closes
           </button>
-          <button type="button" onClick={start(() => {
-            useApp.setState({ splitAt: 0.5 });
-            send("splitAvoidJams");
-          })}>
-            drivers {server.trafficAware ? "stop avoiding" : "avoid"} jams
-          </button>
+          {[100, 0].filter((share) => share !== server.navigation).map((share) => (
+            <button key={share} type="button" onClick={start(() => {
+              useApp.setState({ splitAt: 0.5 });
+              send("splitNavigation", share);
+            })}>
+              {share ? "everyone" : "nobody"} avoids jams
+            </button>
+          ))}
         </div>
       )}
     </div>

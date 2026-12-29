@@ -23,8 +23,9 @@ use another address, set `VITE_BACKEND_WS_URL` (default `ws://localhost:8080/ws`
 | Right-drag, or Q and E | Turn |
 | Look straight down, or Flat map | Turn the city into a plan with street names |
 | Pause, 1× to 8× | Stop time, or speed it up |
+| *Red glow under cars* | A jam of ten cars or more |
 | Show traffic | Colour streets from green (free) to red (jammed) |
-| Traffic settings | Number of cars, restart, and whether drivers avoid jams |
+| Traffic settings | Number of cars, restart, and how many drivers avoid jams |
 | Streets | Close streets, now or on a schedule, and reopen them |
 | What if… | Split the city into two futures |
 | Drag the red line | See more of either future |

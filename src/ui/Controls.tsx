@@ -66,10 +66,12 @@ export function CityPlate() {
         ["Standing still", (s) => number.format(s.waiting)],
         ["Average speed", (s) => `${s.avgSpeed} km/h`],
         ["Longest jam", (s) => cars(s.jam?.held ?? 0)],
+        ["Jams of 10 or more", (s) => number.format(s.bigJams)],
       ]
     : [
         ["Driving", (s) => number.format(s.driving)],
         ["Standing still", (s) => number.format(s.waiting)],
+        ["Jams of 10 or more", (s) => number.format(s.bigJams)],
         ["Average speed", (s) => `${s.avgSpeed} km/h`],
         ["Wait per trip", (s) => `${s.avgWait} s`],
         ["Trips finished", (s) => number.format(s.trips)],
@@ -145,9 +147,18 @@ export function CityPlate() {
           >
             {wanted === null || wanted === server.cars ? "Restart" : `Restart with ${wanted} cars`}
           </button>
-          <label className="check">
-            <input type="checkbox" checked={server.trafficAware} onChange={(e) => send("trafficAware", e.target.checked ? 1 : 0)} />
-            Drivers avoid traffic jams
+          <label>
+            <span>
+              Drivers who avoid jams <b>{server.navigation}%</b>
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={10}
+              value={server.navigation}
+              onChange={(e) => send("navigation", e.target.valueAsNumber)}
+            />
           </label>
         </div>
       )}
