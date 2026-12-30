@@ -8,7 +8,7 @@ import type { City } from "../city/types";
 import { selectCar, selectLight } from "../net/connection";
 import type { Future } from "../net/protocol";
 import { useApp } from "../store";
-import { model } from "./model";
+import { enter, views } from "./views";
 
 // Free: drag to pan, scroll to zoom, right-drag to orbit, plus the keyboard.
 // The other cameras follow the selected car: drag to look around it, scroll to zoom.
@@ -27,6 +27,7 @@ const PAN: Record<string, [right: number, forward: number]> = {
 };
 
 const UP = new THREE.Vector3(0, 1, 0);
+const BOTH: Future[] = [0, 1];
 
 export default function CameraRig() {
   const controls = useRef<MapControlsImpl>(null);
@@ -35,10 +36,9 @@ export default function CameraRig() {
   const goal = useRef(new THREE.Vector3());
   const eye = useRef(new THREE.Vector3());
   const orbit = useRef({ zoom: 1, turn: 0, tilt: 0 });
-  const facing = useRef(0); // the car's heading, turning softly
   const car = useRef(new THREE.Vector3());
-  const near = useRef({ eye: new THREE.Vector3(), look: new THREE.Vector3() }); // camera and target, seen from the car
-  const settled = useRef(false);
+  /** By future: camera and target seen from the car, and the way it faces, turning softly. */
+  const near = useRef(BOTH.map(() => ({ eye: new THREE.Vector3(), look: new THREE.Vector3(), facing: 0, settled: false })));
   const mode = useApp((s) => s.camera);
   const selected = useApp((s) => s.selected);
   const future = useApp((s) => s.future);
@@ -49,17 +49,11 @@ export default function CameraRig() {
   useOrbit(orbit, following);
 
   useEffect(() => {
-    settled.current = false;
+    near.current.forEach((f) => (f.settled = false));
     orbit.current = { zoom: 1, turn: 0, tilt: 0 };
     // Leaving a follow camera: carry on looking at the same place.
     if (!following && look.current.lengthSq() > 0) controls.current?.target.copy(look.current);
   }, [following]);
-
-  const split = useApp((s) => Boolean(s.server?.split));
-  // Keep the line between the futures off the followed car.
-  useEffect(() => {
-    if (following && split) useApp.setState({ splitAt: future === 0 ? 0.8 : 0.2 });
-  }, [following, split, future]);
 
   // The map button tilts the camera; after that the pointer may tilt it back.
   const tilt = useRef<number | null>(null);
@@ -73,54 +67,61 @@ export default function CameraRig() {
     [],
   );
 
-  useFrame(({ camera, gl }, delta) => {
-    const { server, splitAt } = useApp.getState();
-    model.split.value = server?.split ? splitAt * gl.domElement.width : -1;
+  useFrame(({ camera }, delta) => {
+    const split = Boolean(useApp.getState().server?.split);
     const dt = Math.min(delta, 0.1);
     const held = keys.current;
     const zooming = (held.has("KeyF") ? 1 : 0) - (held.has("KeyR") ? 1 : 0);
 
     if (following) {
-      const k = selected * 4;
-      if (k >= playbackOf(future).poses.length) return;
-      const [x, y, h, heading] = playbackOf(future).poses.subarray(k, k + 4);
+      if (selected * 4 >= playbackOf(future).poses.length) return;
       const o = orbit.current;
       o.zoom = THREE.MathUtils.clamp(o.zoom * (1 + zooming * 1.4 * dt), 0.4, 6);
-      if (!settled.current) facing.current = heading;
-      const off = Math.atan2(Math.sin(heading - facing.current), Math.cos(heading - facing.current));
-      facing.current += off * (1 - Math.exp(-(mode === "driver" ? 9 : 3.5) * dt));
-      const angle = facing.current + o.turn;
-      const [fx, fz] = [Math.cos(angle), Math.sin(angle)];
-      // Both relative to the car, so that it never moves on screen by itself.
-      if (mode === "driver") {
-        eye.current.set(fx * 0.4, 1.5, fz * 0.4);
-        goal.current.set(fx * 20, 1.1 - o.tilt * 15, fz * 20);
-      } else if (mode === "chase") {
-        const back = Math.cos(0.42 + o.tilt) * 17 * o.zoom;
-        eye.current.set(-fx * back, 1 + Math.sin(0.42 + o.tilt) * 17 * o.zoom, -fz * back);
-        goal.current.set(fx * 5, 1, fz * 5);
-      } else {
-        eye.current.set(0, 75 * o.zoom, 0.5);
-        goal.current.set(0, 0, 0);
+      // The same car may be somewhere else in the other future: follow it there too.
+      for (const side of split ? BOTH : [future]) {
+        const [x = 0, y = 0, h = 0, heading = 0] = playbackOf(side).poses.subarray(selected * 4, selected * 4 + 4);
+        const f = near.current[side];
+        const at = car.current.set(x, h, y);
+        if (!f.settled) {
+          // Fly there from wherever the camera is.
+          f.settled = true;
+          f.facing = heading;
+          f.eye.copy(camera.position).sub(at);
+          f.look.copy(controls.current?.target ?? look.current).sub(at);
+        }
+        const off = Math.atan2(Math.sin(heading - f.facing), Math.cos(heading - f.facing));
+        f.facing += off * (1 - Math.exp(-(mode === "driver" ? 9 : 3.5) * dt));
+        const angle = f.facing + o.turn;
+        const [fx, fz] = [Math.cos(angle), Math.sin(angle)];
+        // Both relative to the car, so that it never moves on screen by itself.
+        if (mode === "driver") {
+          eye.current.set(fx * 0.4, 1.5, fz * 0.4);
+          goal.current.set(fx * 20, 1.1 - o.tilt * 15, fz * 20);
+        } else if (mode === "chase") {
+          const back = Math.cos(0.42 + o.tilt) * 17 * o.zoom;
+          eye.current.set(-fx * back, 1 + Math.sin(0.42 + o.tilt) * 17 * o.zoom, -fz * back);
+          goal.current.set(fx * 5, 1, fz * 5);
+        } else {
+          eye.current.set(0, 75 * o.zoom, 0.5);
+          goal.current.set(0, 0, 0);
+        }
+        f.eye.lerp(eye.current, 1 - Math.exp(-5 * dt));
+        f.look.lerp(goal.current, 1 - Math.exp(-6 * dt));
+        views[side].eye.copy(at).add(f.eye);
+        views[side].look.copy(at).add(f.look);
       }
-      car.current.set(x, h, y);
-      if (!settled.current) {
-        // Fly there from wherever the camera is.
-        settled.current = true;
-        if (controls.current) look.current.copy(controls.current.target);
-        near.current.eye.copy(camera.position).sub(car.current);
-        near.current.look.copy(look.current).sub(car.current);
-      }
-      near.current.eye.lerp(eye.current, 1 - Math.exp(-5 * dt));
-      near.current.look.lerp(goal.current, 1 - Math.exp(-6 * dt));
-      camera.position.copy(car.current).add(near.current.eye);
-      look.current.copy(car.current).add(near.current.look);
+      camera.position.copy(views[future].eye);
+      look.current.copy(views[future].look);
       camera.lookAt(look.current);
     } else if (controls.current) {
       steer(camera, controls.current.target, held, zooming, dt);
       if (flyingOut.current) flyingOut.current = flyOut(camera, controls.current.target, dt);
       tilt.current = lean(camera, controls.current.target, tilt.current, dt);
       look.current.copy(controls.current.target);
+      for (const view of views) {
+        view.eye.copy(camera.position);
+        view.look.copy(look.current);
+      }
     }
     fitDepth(camera, mode === "driver" && following ? 5 : camera.position.distanceTo(look.current));
   }, -1);
@@ -269,10 +270,13 @@ function usePicking(city: City | null) {
     const down = (e: PointerEvent) => (start = [e.clientX, e.clientY]);
     const click = (e: MouseEvent) => {
       if (Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 5) return; // a drag
-      const box = canvas.getBoundingClientRect();
-      const { closing, server, splitAt } = useApp.getState();
+      const whole = canvas.getBoundingClientRect();
+      const { closing, server } = useApp.getState();
       if (closing) return;
-      const future: Future = server?.split && e.clientX > box.left + splitAt * box.width ? 1 : 0;
+      const future: Future = server?.split && e.clientX > whole.left + whole.width / 2 ? 1 : 0;
+      const width = server?.split ? whole.width / 2 : whole.width;
+      const box = new DOMRect(whole.left + future * width, whole.top, width, whole.height);
+      enter(future, camera);
       const playback = playbackOf(future);
       const p = new THREE.Vector3();
       const away = () => (p.z > 1 ? Infinity : Math.hypot(box.left + ((p.x + 1) / 2) * box.width - e.clientX, box.top + ((1 - p.y) / 2) * box.height - e.clientY));

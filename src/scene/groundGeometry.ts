@@ -39,7 +39,7 @@ export function buildGround(city: City) {
 
   for (let i = 1; i < samples.length; i++) {
     const at = (s: (typeof samples)[number], side: number): P3 => [s.x + s.rx * bank * side, WATER_LEVEL, s.y + s.ry * bank * side];
-    m.quad(at(samples[i - 1], -1), at(samples[i], -1), at(samples[i], 1), at(samples[i - 1], 1), [0, 1, 0], palette.water);
+    m.marked("water", () => m.quad(at(samples[i - 1], -1), at(samples[i], -1), at(samples[i], 1), at(samples[i - 1], 1), [0, 1, 0], palette.water));
   }
   // The short edges of the base.
   for (const s of [samples[0], samples[samples.length - 1]]) {

@@ -15,10 +15,10 @@ const frame = (x: number, y: number, heading: number): Local => {
 };
 
 /** Things that stand on the sidewalks and squares. They cast shadows. */
-export function buildDetails(city: City) {
+export function buildDetails(city: City, lamps: Lamp[]) {
   const m = new MeshBuilder();
   for (const stop of city.stops) shelter(m, stop);
-  streetLamps(m, city);
+  streetLamps(m, lamps);
   for (const l of city.landmarks) {
     if (l.kind === "stadium") stadium(m, l);
     else if (l.kind === "church") church(m, l);
@@ -89,25 +89,44 @@ function shelter(m: MeshBuilder, [x, y, heading]: Place) {
   box(13, -0.5, 0.12, 0.7, 2.4, 3, "#c8322b");
 }
 
-function streetLamps(m: MeshBuilder, city: City) {
+/** A street lamp: where its light falls, how far and how bright, and where it stands. */
+export type Lamp = { x: number; y: number; reach: number; power: number; foot: [number, number]; angle: number; height: number };
+
+const LAMPS: Record<string, { every: number; reach: number; power: number; height: number; both: boolean }> = {
+  boulevard: { every: 30, reach: 21, power: 0.62, height: 7, both: true },
+  avenue: { every: 30, reach: 18, power: 0.55, height: 7, both: true },
+  ring: { every: 30, reach: 18, power: 0.55, height: 7, both: true },
+  street: { every: 34, reach: 15, power: 0.5, height: 5, both: false },
+};
+
+export function placeLamps(city: City): Lamp[] {
+  const lamps: Lamp[] = [];
   const raised = city.roads.filter((r) => r.class === "highway" || r.class === "ramp").map((r) => ({ line: new Polyline(r.path), clear: r.halfWidth + 1.5 }));
   for (const road of city.roads) {
-    if (road.class !== "avenue" && road.class !== "boulevard" && road.class !== "ring") continue;
+    const spec = LAMPS[road.class];
+    if (!spec) continue;
     const line = new Polyline(road.path);
+    let side = 1;
     // Halfway between the street trees.
-    for (let s = 16.5; s < line.length - 12; s += 30) {
+    for (let s = 16.5; s < line.length - 12; s += spec.every) {
       const p = line.at(s);
-      for (const side of [-1, 1]) {
-        const o = side * (road.halfWidth + 0.7);
+      side = -side;
+      for (const v of spec.both ? [-1, 1] : [side]) {
+        const o = v * (road.halfWidth + 0.7);
         const [x, y] = [p.x + p.rx * o, p.y + p.ry * o];
         if (city.stops.some(([sx, sy]) => Math.hypot(sx - x, sy - y) < 19) || raised.some((r) => r.line.distanceTo(x, y) < r.clear)) continue;
-        const angle = Math.atan2(-p.rx, p.ry);
-        m.box(x, y, 0.16, 0.16, angle, 0, 7, palette.metal);
-        const [ax, ay] = [x - p.rx * side * 1.1, y - p.ry * side * 1.1];
-        m.box(ax, ay, 0.12, 2.3, angle, 6.9, 7.02, palette.metal);
-        m.box(x - p.rx * side * 2.1, y - p.ry * side * 2.1, 0.32, 0.8, angle, 6.76, 6.9, "#fff3cf");
+        lamps.push({ x: x - p.rx * v * 2.1, y: y - p.ry * v * 2.1, reach: spec.reach, power: spec.power, foot: [x, y], angle: Math.atan2(-p.rx, p.ry), height: spec.height });
       }
     }
+  }
+  return lamps;
+}
+
+function streetLamps(m: MeshBuilder, lamps: Lamp[]) {
+  for (const { x, y, foot: [fx, fy], angle, height } of lamps) {
+    m.box(fx, fy, 0.16, 0.16, angle, 0, height, palette.metal);
+    m.box((x + fx) / 2, (y + fy) / 2, 0.12, 2.3, angle, height - 0.1, height + 0.02, palette.metal);
+    m.marked(2.2, () => m.box(x, y, 0.36, 0.9, angle, height - 0.24, height - 0.1, materials.plaster));
   }
 }
 
@@ -194,7 +213,7 @@ function pond(m: MeshBuilder, { x, y, angle }: Landmark) {
     return outline;
   };
   m.polygon(shore(1.07), GROUND + 0.02, "#e0d0a8");
-  m.polygon(shore(1), GROUND + 0.05, palette.water);
+  m.marked("water", () => m.polygon(shore(1), GROUND + 0.05, palette.water));
   m.box(...at(0, 22), 2, 10, angle, 0.4, 0.6, "#a8784f");
   for (const [u, v, c] of [[8, 4, materials.walnut], [-12, -5, materials.limewood], [-3, 9, materials.plaster]] as [number, number, string][]) {
     m.box(...at(u, v), 3, 1.2, angle + u, 0.2, 0.7, c, "#8a6446");

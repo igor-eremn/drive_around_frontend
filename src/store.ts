@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { City } from "./city/types";
+import type { Moment } from "./ui/history";
 import type { CarDetail, ClosurePlan, Future, Junction, ServerState, Stats } from "./net/protocol";
 
 export type CameraMode = "free" | "chase" | "driver" | "top";
@@ -10,6 +11,8 @@ type AppState = {
   server: ServerState | null;
   /** By future. The second is null while there is only one. */
   stats: [Stats | null, Stats | null];
+  /** One entry per second, oldest first. */
+  history: Moment[];
   details: [CarDetail | null, CarDetail | null];
   selected: number | null;
   /** The junction of the selected traffic light. Never set together with `selected`. */
@@ -17,8 +20,8 @@ type AppState = {
   junctions: [Junction | null, Junction | null];
   /** The future the selected car or light was picked in. */
   future: Future;
-  /** Where the line between the futures is, as a share of the screen's width. */
-  splitAt: number;
+  /** The city at night, drawn in light, or the plaster model by day. */
+  night: boolean;
   /** Waiting for a click on the street to close, for real or in a second future. */
   closing: "real" | "what-if" | null;
   plan: ClosurePlan;
@@ -39,12 +42,13 @@ export const useApp = create<AppState>(() => ({
   city: null,
   server: null,
   stats: [null, null],
+  history: [],
   details: [null, null],
   selected: null,
   light: null,
   junctions: [null, null],
   future: 0,
-  splitAt: 0.5,
+  night: true,
   closing: null,
   plan: { whole: false, after: 0, lasting: 0 },
   streetsOpen: false,

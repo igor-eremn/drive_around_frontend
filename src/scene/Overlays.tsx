@@ -10,7 +10,6 @@ import { useApp } from "../store";
 import { gains } from "../ui/compare";
 import { MeshBuilder, type P3 } from "./meshBuilder";
 import { palette } from "./palette";
-import { inFuture } from "./model";
 
 const overlay = { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 };
 
@@ -67,9 +66,8 @@ function driven(g: THREE.BufferGeometry, x: number, y: number) {
 }
 
 /** The way the selected car still has to go, and a marker around the car. */
-export function SelectedRoute() {
-  const future = useApp((s) => s.future);
-  const car = useApp((s) => s.details[s.future]);
+export function SelectedRoute({ future }: { future: Future }) {
+  const car = useApp((s) => s.details[future]);
   const jammed = Boolean(car?.jam);
   const selected = useApp((s) => s.selected);
   const camera = useApp((s) => s.camera);
@@ -83,10 +81,10 @@ export function SelectedRoute() {
   const onRoad = camera === "chase" || camera === "driver" || jammed;
   const [line, mark] = useMemo(
     () => [
-      inFuture(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, depthTest: onRoad, ...overlay, opacity: 0.85 }), future),
-      inFuture(new THREE.MeshBasicMaterial({ color: palette.route, depthTest: onRoad, ...overlay }), future),
+      new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, depthTest: onRoad, ...overlay, opacity: 0.85 }),
+      new THREE.MeshBasicMaterial({ color: palette.route, depthTest: onRoad, ...overlay }),
     ],
-    [onRoad, future],
+    [onRoad],
   );
   useEffect(() => () => [line, mark].forEach((m) => m.dispose()), [line, mark]);
 
@@ -150,12 +148,11 @@ const TO = new THREE.Vector3();
 const X = new THREE.Vector3(1, 0, 0);
 
 /** A red thread from the selected car through everyone it waits for, pinned where the jam starts. */
-export function JamThread() {
-  const future = useApp((s) => s.future);
-  const chain = useApp((s) => s.details[s.future]?.jam?.chain);
+export function JamThread({ future }: { future: Future }) {
+  const chain = useApp((s) => s.details[future]?.jam?.chain);
   const thread = useRef<THREE.InstancedMesh>(null);
   const pin = useRef<THREE.Group>(null);
-  const red = useMemo(() => inFuture(new THREE.MeshBasicMaterial({ color: palette.thread, depthTest: false, transparent: true }), future), [future]);
+  const red = useMemo(() => new THREE.MeshBasicMaterial({ color: palette.thread, depthTest: false, transparent: true }), []);
   useEffect(() => () => red.dispose(), [red]);
 
   useFrame(({ camera }) => {
@@ -269,13 +266,13 @@ function noEntry(m: MeshBuilder, x: number, y: number, height: number, heading: 
 /** Every closed or soon to be closed street of one future. */
 export function ClosedStreets({ city, future }: { city: City; future: Future }) {
   const closures = useApp((s) => s.stats[future]?.closures);
-  return closures?.map((c) => <ClosedStreet key={`${c.id} ${c.links.length} ${c.state}`} city={city} closure={c} future={future} />);
+  return closures?.map((c) => <ClosedStreet key={`${c.id} ${c.links.length} ${c.state}`} city={city} closure={c} />);
 }
 
-function ClosedStreet({ city, closure, future }: { city: City; closure: Closure; future: Future }) {
+function ClosedStreet({ city, closure }: { city: City; closure: Closure }) {
   // The key changes with anything that matters here, so one build is enough.
   const [geometry] = useState(() => markings(closure.links.map((l) => city.links[l]), closure.state));
-  const [material] = useState(() => inFuture(new THREE.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }), future));
+  const [material] = useState(() => new THREE.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }));
   useEffect(
     () => () => {
       geometry.dispose();
@@ -327,8 +324,6 @@ export function StreetPicker({ city }: { city: City }) {
         useApp.setState({ closing: null, notice: null });
         return;
       }
-      // The line goes left of the closed street, so the closure shows.
-      useApp.setState({ splitAt: Math.min(0.75, Math.max(0.2, e.clientX / window.innerWidth - 0.12)) });
       send("splitClose", link);
     };
     canvas.addEventListener("pointerdown", down);
@@ -382,7 +377,7 @@ const paintMaterial = () => new THREE.MeshBasicMaterial({ vertexColors: true, ..
 /** Colours every road by how close traffic is to its free speed. */
 export function TrafficOverlay({ city, future }: { city: City; future: Future }) {
   const flow = useApp((s) => s.stats[future]?.flow);
-  const material = useMemo(() => inFuture(paintMaterial(), future), [future]);
+  const material = useMemo(() => paintMaterial(), []);
   const colorOf = useCallback((link: number, c: THREE.Color) => void flowColor(flow?.[link] ?? 100, c, CLEAR), [flow]);
   return <RoadPaint city={city} material={material} colorOf={colorOf} />;
 }

@@ -1,6 +1,7 @@
+import { followAny } from "./follow";
 import { useState, type FormEvent } from "react";
 import { selectCar, send } from "../net/connection";
-import type { Jam } from "../net/protocol";
+import type { CarDetail, Jam } from "../net/protocol";
 import { carShapes } from "../scene/carGeometry";
 import { useApp, type CameraMode } from "../store";
 
@@ -43,10 +44,7 @@ export function FindCar() {
       </button>
       <button
         type="button"
-        onClick={() => {
-          selectCar(Math.floor(Math.random() * total));
-          useApp.setState({ camera: "chase" });
-        }}
+        onClick={followAny}
       >
         Surprise me
       </button>
@@ -91,6 +89,35 @@ function JamStory({ jam, id }: { jam: Jam; id: number }) {
   );
 }
 
+/** How the same car does in the other city. */
+function twinStory(car: CarDetail, twin: CarDetail) {
+  if (twin.finished > car.finished) return "In the other city it has already arrived.";
+  if (twin.finished < car.finished) return "In the other city it is still on an earlier trip.";
+  if (twin.parked) return "In the other city it hasn't left yet.";
+  const sooner = car.seconds - twin.seconds;
+  if (Math.abs(sooner) < 5) return "In the other city it is just as far.";
+  return `In the other city it arrives ${duration(Math.abs(sooner))} ${sooner > 0 ? "sooner" : "later"}.`;
+}
+
+/** When the car will arrive, and how that changed since it was first asked. */
+function Arrival({ car }: { car: CarDetail }) {
+  const clock = useApp((s) => s.stats[s.future]?.seconds ?? 0);
+  const [first] = useState({ at: clock + car.seconds, distance: car.distance });
+  const late = clock + car.seconds - first.at;
+  const done = 1 - car.distance / Math.max(1, first.distance);
+  return (
+    <div className="arrival">
+      <p>
+        Arrives in <b>{duration(car.seconds)}</b>
+        {Math.abs(late) >= 10 && <span className={late > 0 ? "bad" : "good"}>, {duration(Math.abs(late))} {late > 0 ? "later" : "sooner"} than first expected</span>}
+      </p>
+      <div className="way" aria-hidden="true">
+        <i style={{ width: `${Math.round(100 * Math.max(0, done))}%` }} />
+      </div>
+    </div>
+  );
+}
+
 /** The selected car, on an index card pinned to the map. */
 export function CarSign() {
   const selected = useApp((s) => s.selected);
@@ -98,6 +125,7 @@ export function CarSign() {
   const twin = useApp((s) => (s.server?.split ? s.details[1 - s.future] : null));
   const camera = useApp((s) => s.camera);
   if (selected === null) return null;
+  const there = Boolean(car?.siren) && car!.distance < 10;
 
   return (
     <section className="card sign" aria-label={`Car ${selected + 1}`}>
@@ -125,22 +153,17 @@ export function CarSign() {
               </p>
             ) : (
               <>
-                <p>
-                  On {car.street}, {duration(car.seconds)} to go
-                </p>
+                <p>On {car.street}</p>
+                {!there && <Arrival key={`${car.id} ${car.finished}`} car={car} />}
                 <p>
                   {car.speed} km/h, stood still for {duration(car.waited)}
                 </p>
               </>
             )}
             {car.crashed && <p className="jam">It crashed. The lane is blocked until help has been there.</p>}
-            {car.siren && <p className="jam">On its way to a crash. The lights turn green for it.</p>}
+            {car.siren && <p className="jam">{there ? "At the crash, clearing the lane." : "On its way to a crash. The lights turn green for it."}</p>}
             {car.jam && !car.crashed && !car.siren && <JamStory jam={car.jam} id={car.id} />}
-            {twin && !car.parked && (
-              <p className="twin">
-                In the other future: {twin.parked ? "parked" : `on ${twin.street}, ${duration(twin.seconds)} to go`}
-              </p>
-            )}
+            {twin && !car.parked && <p className="twin">{twinStory(car, twin)}</p>}
           </>
         )}
         {car && !car.parked && !car.crashed && !car.siren && (

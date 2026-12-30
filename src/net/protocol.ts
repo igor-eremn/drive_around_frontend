@@ -16,7 +16,7 @@ export type ServerState = {
 };
 
 export type Split = {
-  kind: "close" | "lights";
+  kind: "close" | "lights" | "training";
   /** A link of the closed street, or 1 for learned lights and 0 for the timer. */
   value: number;
   step: number;
@@ -82,6 +82,8 @@ export type Stats = {
   flow: number[];
   /** By link, seconds all cars together have stood there since the start. */
   stood: number[];
+  /** By car, finished trips. */
+  finished: number[];
   jam: Jam | null;
   closures: Closure[];
   /** Jams of ten cars or more. */
@@ -151,7 +153,7 @@ export type ServerMessage =
   | { type: "junction"; data: { future: Future; about: Junction } }
   | { type: "notice"; data: string };
 
-export type Command = "watch" | "watchLight" | "speed" | "paused" | "navigation" | "cars" | "restart" | "close" | "reopen" | "splitClose" | "splitLights" | "lights" | "keep" | "crash" | "crashes";
+export type Command = "watch" | "watchLight" | "speed" | "paused" | "navigation" | "cars" | "restart" | "close" | "reopen" | "splitClose" | "splitLights" | "splitTraining" | "lights" | "keep" | "crash" | "crashes";
 
 export const Flag = { parked: 1, braking: 2, left: 4, right: 8, waiting: 16, jammed: 32, crashed: 64, siren: 128 } as const;
 

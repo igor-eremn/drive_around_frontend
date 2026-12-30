@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
 import * as THREE from "three";
@@ -10,6 +10,8 @@ import Life from "./Life";
 import { ClosedStreets, GainsOverlay, JamThread, SelectedLight, SelectedRoute, StreetPicker, TrafficOverlay } from "./Overlays";
 import { palette } from "./palette";
 import Signals from "./Signals";
+import { Side, Views } from "./Side";
+import Trails, { Dusk } from "./Trails";
 import type { Future } from "../net/protocol";
 
 const SHARP = Math.min(window.devicePixelRatio, 2);
@@ -57,21 +59,24 @@ export default function Scene() {
           <CityMesh city={city} />
           <Life city={city} />
           {futures.map((future) => (
-            <Fragment key={future}>
+            <Side key={future} future={future}>
               <Signals city={city} future={future} />
               <Cars city={city} future={future} />
+              <Trails cars={city.kinds.length} future={future} />
+              <SelectedRoute future={future} />
+              <JamThread future={future} />
               <ClosedStreets city={city} future={future} />
               {paint === "traffic" && <TrafficOverlay city={city} future={future} />}
-            </Fragment>
+            </Side>
           ))}
           {paint === "gains" && <GainsOverlay city={city} />}
-          <SelectedRoute />
           <SelectedLight city={city} />
-          <JamThread />
           {closing && <StreetPicker city={city} />}
         </>
       )}
       <CameraRig />
+      <Dusk />
+      <Views />
     </Canvas>
   );
 }

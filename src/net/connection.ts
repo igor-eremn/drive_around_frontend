@@ -1,4 +1,5 @@
 import { useApp } from "../store";
+import { remember } from "../ui/history";
 import { playbackOf } from "./playback";
 import { decodeFrame, type ClosurePlan, type Command, type Future, type ServerMessage } from "./protocol";
 
@@ -79,7 +80,7 @@ function receive(message: ServerMessage) {
       if ((useApp.getState().selected ?? 0) >= message.data.cars) selectCar(null);
       break;
     case "stats":
-      useApp.setState((s) => ({ stats: replace(s.stats, message.data.future, message.data.about) }));
+      useApp.setState((s) => ({ stats: replace(s.stats, message.data.future, message.data.about), history: remember(s.history, message.data.future, message.data.about) }));
       break;
     case "car":
       if (message.data.about.id !== useApp.getState().selected) break;

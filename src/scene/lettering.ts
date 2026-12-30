@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { Polyline } from "../city/polyline";
 import type { City } from "../city/types";
+import { model } from "./model";
 import { materials } from "./palette";
 
 /** Half the wooden base the model stands on, in metres. */
@@ -71,10 +72,18 @@ async function lettering(labels: Label[], halo: boolean) {
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;
-  return new THREE.Mesh(
-    geometry,
-    new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 }),
-  );
+  const material = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 });
+  // Dark letters on light streets, light letters on dark ones.
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uNight = model.night;
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uNight;")
+      .replace("#include <map_fragment>", `#include <map_fragment>
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.95, 0.88, 0.74), vec3(0.004, 0.007, 0.02), smoothstep(0.1, 0.7, diffuseColor.g)), uNight);`);
+  };
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.renderOrder = 4; // over the light of the traffic
+  return mesh;
 }
 
 /** Street names, printed along the streets every few blocks. */

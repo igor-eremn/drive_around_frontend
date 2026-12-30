@@ -19,6 +19,10 @@ test("a closed street is compared with the open one", () => {
   assert.equal(say(split("close", 3), 150, 150), "Street closed: as many trips finished as with it open.");
 });
 
+test("training is compared with the network before it", () => {
+  assert.equal(say(split("training", 1), 150, 250), "After training: 100% more trips finished than before.");
+});
+
 test("no verdict before five minutes, or without trips", () => {
   assert.match(say(split("lights", 1), 150, 174, 399), /^Too early/);
   assert.match(say(split("lights", 1), 50, 50), /^Too early/);

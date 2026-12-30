@@ -1,8 +1,11 @@
 import * as THREE from "three";
 import type { City } from "../city/types";
+import type { Lamp } from "./detailGeometry";
 
-// The city is an architect's model: matte plaster, card and wood under studio
-// light. Seen from straight above it lies flat and turns into a plan.
+// By day the city is an architect's model: matte plaster, card and wood under
+// studio light. At night it is a photograph with the shutter left open: dark
+// blocks, lamps on the asphalt, lit windows, and the traffic drawing in light.
+// Seen from straight above it lies flat and turns into a plan.
 
 /** Shared by every model material, so one write moves the whole city. */
 export const model = {
@@ -10,8 +13,10 @@ export const model = {
   rise: { value: 0 },
   /** The city rises outward from here. */
   focus: { value: new THREE.Vector2() },
-  /** Screen x of the line between two futures, in device pixels; negative when there is only one. */
-  split: { value: -1 },
+  /** 0 is the model by day, 1 the city at night. */
+  night: { value: 1 },
+  /** Where street lamps light the ground, seen from above. */
+  glow: { value: null as THREE.Texture | null },
   /** Building heights seen from above, for soft shading between them. */
   heights: { value: null as THREE.Texture | null },
 };
@@ -29,12 +34,7 @@ type Options = {
   floors?: number;
   /** Tone in the plan, instead of its own colour. */
   plan?: string;
-  /** Which side of the split it belongs to: 0 left, 1 right. */
-  future?: 0 | 1;
 };
-
-const SPLIT_TEST = (future: 0 | 1) =>
-  future === 0 ? "if (uSplit >= 0.0 && gl_FragCoord.x > uSplit) discard;" : "if (uSplit < 0.0 || gl_FragCoord.x <= uSplit) discard;";
 
 const HALF = 1240; // metres covered by the height map, each way
 const TALLEST = 200;
@@ -54,7 +54,8 @@ varying vec2 vFacade;
 varying vec3 vModelPos;
 varying vec3 vModelNormal;
 varying float vRise;
-uniform float uSplit;
+uniform float uNight;
+uniform sampler2D uGlow;
 uniform sampler2D uHeights;
 
 // How much of the sky the buildings around a point leave open.
@@ -70,6 +71,69 @@ float openSky(vec3 at, vec3 facing) {
   }
   return 1.0 - hidden / 8.0;
 }
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+// Soft spots, for ground that has been used.
+float worn(vec2 p) {
+  vec2 cell = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(cell), hash(cell + vec2(1, 0)), f.x), mix(hash(cell + vec2(0, 1)), hash(cell + vec2(1, 1)), f.x), f.y);
+}
+
+vec3 lampsAt(vec2 at) { return texture2D(uGlow, at / ${(HALF * 2).toFixed(1)} + 0.5).rgb; }
+
+// Facades carry metres along and up the wall. Below zero they are marks:
+// -2 shines by itself, -3 is water.
+vec3 atNight(vec3 base, vec3 at, vec3 facing, float sky, float storey, float vivid) {
+  float moon = 0.3 + 0.7 * max(dot(facing, vec3(-0.51, 0.76, 0.4)), 0.0);
+  if (vivid < 0.5) base = pow(base, vec3(2.4)) * 0.75; // plaster and paint turn dark
+  vec3 c = base * vec3(0.022, 0.034, 0.088) * moon * mix(0.25, 1.0, sky) * (1.0 + vivid * 1.6) + vivid * vec3(0.012, 0.017, 0.036) * max(facing.y, 0.0);
+
+  if (vFacade.x < -2.5) {
+    // Water: the lamps of the far bank, smeared toward the eye.
+    vec2 away = normalize(at.xz - cameraPosition.xz);
+    vec3 shine = vec3(0.0);
+    for (int i = 1; i <= 6; i++) {
+      float reach = float(i) * 13.0;
+      shine += lampsAt(at.xz + away * reach) * (1.15 - reach / 90.0);
+    }
+    return vec3(0.0015, 0.005, 0.014) + shine * vec3(1.0, 0.42, 0.13) * 0.14;
+  }
+
+  vec3 lamp = lampsAt(at.xz + facing.xz * 5.0);
+  float reaches = exp(-max(at.y, 0.0) / 8.0) * (facing.y > 0.5 ? 1.0 : 0.55);
+  c += (base * 0.92 + 0.02 + vivid * 0.045) * lamp * vec3(1.0, 0.47, 0.17) * reaches * (1.0 + vivid * 0.6);
+
+  if (vFacade.x < -1.5) return c + base * vFacade.y;
+
+  if (vFacade.x >= 0.0) {
+    // One pane every 2.6 m on each floor. Every wall has its own evening.
+    vec2 pane = vec2(vFacade.x / 2.6, vFacade.y / storey);
+    vec2 id = floor(pane);
+    vec2 in01 = fract(pane);
+    float wall = floor(dot(at.xz, vec2(facing.x, facing.z)) * 0.5 + facing.x * 17.0);
+    float who = hash(id + wall);
+    float blur = max(fwidth(pane.x), fwidth(pane.y));
+    float shop = 1.0 - step(1.0, id.y);
+    float awake = mix(0.05, 0.42, hash(vec2(wall, 7.0))); // some houses sleep, some don't
+    float lit = step(1.0 - mix(awake, 0.62, shop), who);
+    vec2 edge = smoothstep(vec2(0.16, 0.22), vec2(0.20, 0.27), in01) * (1.0 - smoothstep(vec2(0.80, 0.78), vec2(0.84, 0.83), in01));
+    float glass = edge.x * edge.y;
+    vec3 warm = mix(vec3(1.0, 0.56, 0.22), vec3(1.0, 0.80, 0.52), hash(id * 1.7 + wall));
+    vec3 tone = mix(warm, vec3(0.55, 0.78, 1.0), step(0.92, hash(id + wall * 3.1)));
+    float power = mix(0.35, 0.95, hash(id * 2.3 + wall)) * mix(0.62, 1.15, shop);
+    // Curtains, a crossbar, and rooms that are darker at the top.
+    float curtain = smoothstep(0.0, 0.03, abs(in01.x - 0.5) - mix(0.10, 0.34, hash(id * 3.7 + wall)));
+    float bar = (1.0 - smoothstep(0.010, 0.022, abs(in01.x - 0.5))) * (1.0 - shop);
+    float room = mix(1.0, 0.62, curtain * (1.0 - shop)) * mix(1.12, 0.7, smoothstep(0.3, 0.8, in01.y));
+    vec3 near = mix(c, mix(vec3(0.006, 0.010, 0.022), tone * power * room, lit) * (1.0 - 0.8 * bar), glass);
+    // From far away the panes melt into one soft light.
+    vec3 far = c + vec3(1.0, 0.62, 0.32) * mix(0.22 * awake, 0.13, shop);
+    c = mix(near, far, smoothstep(0.45, 1.1, blur));
+  }
+  return c;
+}
 `;
 
 export function modelMaterial(options: Options = {}, base: THREE.MeshLambertMaterialParameters = {}) {
@@ -77,7 +141,7 @@ export function modelMaterial(options: Options = {}, base: THREE.MeshLambertMate
   const plan = options.plan ? new THREE.Color(options.plan) : null;
   material.customProgramCacheKey = () => JSON.stringify(options);
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uRise: model.rise, uFocus: model.focus, uSplit: model.split, uHeights: model.heights });
+    Object.assign(shader.uniforms, { uRise: model.rise, uFocus: model.focus, uHeights: model.heights, uNight: model.night, uGlow: model.glow });
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>${VERTEX_HEAD}`)
       .replace(
@@ -107,7 +171,6 @@ export function modelMaterial(options: Options = {}, base: THREE.MeshLambertMate
       );
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>${FRAGMENT_HEAD}`)
-      .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>\n${options.future === undefined ? "" : SPLIT_TEST(options.future)}`)
       .replace(
         "#include <opaque_fragment>",
         /* glsl */ `
@@ -119,23 +182,20 @@ export function modelMaterial(options: Options = {}, base: THREE.MeshLambertMate
           float line = 1.0 - smoothstep(0.03, 0.03 + blur * 1.5, abs(fract(level + 0.5) - 0.5));
           outgoingLight *= 1.0 - 0.13 * line * (1.0 - smoothstep(0.08, 0.35, blur));
         }` : ""}
-        ${options.nestled ? "outgoingLight *= mix(0.42, 1.0, openSky(vModelPos, normalize(vModelNormal)));" : ""}
+        ${options.vivid ? "" : /* glsl */ `
+        if (vModelNormal.y > 0.9 && vModelPos.y < 12.0) {
+          float close = 1.0 - smoothstep(60.0, 260.0, distance(cameraPosition, vModelPos));
+          float use = (worn(vModelPos.xz * 0.35) - 0.5) * 0.22 + (worn(vModelPos.xz * 2.1) - 0.5) * 0.12 + (hash(floor(vModelPos.xz * 14.0)) - 0.5) * 0.05 * close;
+          outgoingLight *= 1.0 + use * close;
+          diffuseColor.rgb *= 1.0 + use * 1.6 * close;
+        }`}
+        float sky = ${options.nestled ? "openSky(vModelPos, normalize(vModelNormal))" : "1.0"};
+        outgoingLight *= mix(0.42, 1.0, sky);
         ${options.vivid ? "outgoingLight = mix(outgoingLight, diffuseColor.rgb, 0.4);" : ""}
         outgoingLight = mix(flatColor, outgoingLight, vRise);
+        if (uNight > 0.0) outgoingLight = mix(outgoingLight, atNight(diffuseColor.rgb, vModelPos, normalize(vModelNormal), sky, ${options.floors ? options.floors.toFixed(2) : "3.2"}, ${options.vivid ? "1.0" : "0.0"}), uNight);
         #include <opaque_fragment>`,
       );
-  };
-  return material;
-}
-
-/** Shows any other material on one side of the split only. */
-export function inFuture<M extends THREE.Material>(material: M, future: 0 | 1): M {
-  material.customProgramCacheKey = () => `future ${future}`;
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uSplit = model.split;
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform float uSplit;")
-      .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>\n${SPLIT_TEST(future)}`);
   };
   return material;
 }
@@ -159,5 +219,39 @@ export function heightMap(city: City, floorHeight: number) {
   const map = new THREE.CanvasTexture(canvas);
   map.flipY = false;
   map.minFilter = THREE.LinearMipmapLinearFilter;
+  return map;
+}
+
+/** Draws the light of every street lamp on the ground, from above. */
+export function glowMap(city: City, lamps: Lamp[]) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 2048;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, 2048, 2048);
+  const scale = 1024 / HALF;
+  ctx.setTransform(scale, 0, 0, scale, 1024, 1024);
+  ctx.globalCompositeOperation = "lighter";
+  // A little light everywhere on the road, so no street is lost in the dark.
+  ctx.lineCap = "round";
+  for (const road of city.roads) {
+    const shade = { highway: 46, ramp: 40, boulevard: 50, avenue: 38, ring: 38, street: 22 }[road.class] ?? 22;
+    ctx.strokeStyle = `rgb(${shade},${shade},${shade})`;
+    ctx.lineWidth = road.halfWidth * 2 + 7;
+    ctx.beginPath();
+    for (let i = 0; i < road.path.length; i += 3) ctx.lineTo(road.path[i], road.path[i + 1]);
+    ctx.stroke();
+  }
+  for (const { x, y, reach, power } of lamps) {
+    const pool = ctx.createRadialGradient(x, y, 0, x, y, reach);
+    const v = Math.round(255 * power);
+    for (const [at, share] of [[0, 1], [0.3, 0.62], [0.65, 0.2], [1, 0]]) pool.addColorStop(at, `rgba(${v},${v},${v},${share})`);
+    ctx.fillStyle = pool;
+    ctx.fillRect(x - reach, y - reach, reach * 2, reach * 2);
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.flipY = false;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.anisotropy = 4;
   return map;
 }

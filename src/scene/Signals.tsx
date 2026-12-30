@@ -7,7 +7,7 @@ import { playbackOf } from "../net/playback";
 import type { Future } from "../net/protocol";
 import { MeshBuilder } from "./meshBuilder";
 import { lightColors, palette } from "./palette";
-import { inFuture, modelMaterial } from "./model";
+import { modelMaterial } from "./model";
 
 const OFF = new THREE.Color("#23282c");
 const ON = lightColors.map((c) => new THREE.Color(c));
@@ -52,10 +52,10 @@ class SignalMeshes {
 
     const post = new THREE.Mesh(posts.build(), modelMaterial({ folds: true }));
     post.castShadow = true;
-    this.lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.36, 0.36), inFuture(new THREE.MeshBasicMaterial({ toneMapped: false }), future), lampAt.length);
+    this.lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.36, 0.36), new THREE.MeshBasicMaterial({ toneMapped: false }), lampAt.length);
     this.bars = new THREE.InstancedMesh(
       new THREE.BoxGeometry(0.7, 0.02, 1),
-      inFuture(new THREE.MeshBasicMaterial({ toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), future),
+      new THREE.MeshBasicMaterial({ toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
       barAt.length,
     );
     lampAt.forEach((m, i) => this.lamps.setMatrixAt(i, m));

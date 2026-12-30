@@ -55,6 +55,32 @@ function tapered(m: MeshBuilder, a: Slab, b: Slab, side: string, top: string) {
   m.quad(at(b, b.x0, -1), at(b, b.x1, -1), at(b, b.x1, 1), at(b, b.x0, 1), [0, 1, 0], top);
 }
 
+/**
+ * A pressed-steel body: rings across the car, narrower at both ends, bellied
+ * at the sides and rounded into the hood. `line` gives its height from back (0) to front (1).
+ */
+function shell(m: MeshBuilder, x0: number, x1: number, w: number, low: number, line: [at: number, height: number][]) {
+  const height = (at: number) => {
+    const i = Math.max(1, line.findIndex(([s]) => s >= at));
+    const [[s0, h0], [s1, h1]] = [line[i - 1], line[i]];
+    return h0 + ((h1 - h0) * (at - s0)) / (s1 - s0);
+  };
+  const rings = [0, 0.015, 0.05, 0.14, 0.3, 0.5, 0.7, 0.86, 0.95, 0.985, 1].map((at) => {
+    const end = Math.min(at, 1 - at);
+    const half = (w / 2) * (end < 0.14 ? 0.8 + 0.2 * Math.sqrt(end / 0.14) : 1);
+    const h = low + (height(at) - low) * (end === 0 ? 0.8 : 1);
+    const x = x0 + (x1 - x0) * at;
+    const at_ = (y: number, share: number): P3 => [x, low + (h - low) * share, y * half];
+    return [at_(-0.9, 0), at_(-1, 0.3), at_(-0.99, 0.62), at_(-0.93, 0.86), at_(-0.76, 0.985), at_(0, 1.03), at_(0.76, 0.985), at_(0.93, 0.86), at_(0.99, 0.62), at_(1, 0.3), at_(0.9, 0)];
+  });
+  m.loft(rings, PAINT);
+  for (const ring of [rings[0], rings[rings.length - 1]]) {
+    const middle: P3 = [ring[0][0], (low + ring[5][1]) / 2, 0];
+    const out: P3 = [Math.sign(middle[0]), 0, 0];
+    for (let i = 0; i < ring.length; i++) m.tri(middle, ring[i], ring[(i + 1) % ring.length], out, PAINT);
+  }
+}
+
 export function buildCar(kind: number) {
   const m = new MeshBuilder();
   const { length, width: w } = carShapes[kind];
@@ -66,20 +92,28 @@ export function buildCar(kind: number) {
   }
 
   const wheels = (radius: number, ...at: number[]) => {
-    for (const x of at) for (const side of [-1, 1]) m.wheel(x, side * (w / 2 - 0.1), radius, 0.24, TIRE, HUB);
+    for (const x of at) for (const side of [-1, 1]) {
+      arch(m, x, side * (w / 2 + 0.005), radius);
+      m.wheel(x, side * (w / 2 - 0.1), radius, 0.24, TIRE, HUB);
+    }
   };
   // Lower body with a shoulder line, then a lower hood or deck on top.
-  const body = (x0: number, x1: number, low: number, high: number) =>
-    tapered(m, { x0, x1, w: w - 0.04, h: low }, { x0: x0 + 0.06, x1: x1 - 0.12, w: w - 0.16, h: high }, PAINT, PAINT);
+  const body = (x0: number, x1: number, low: number, high: number, tail = 0.94, nose = 0.8) =>
+    shell(m, x0, x1, w - 0.02, low, [[0, low + (high - low) * tail], [0.12, high], [0.62, high], [1, low + (high - low) * nose]]);
   const cabin = (x0: number, x1: number, rake: number, tail: number, low: number, high: number) => {
-    tapered(m, { x0, x1, w: w - 0.2, h: low }, { x0: x0 + tail, x1: x1 - rake, w: w - 0.5, h: high }, GLASS, PAINT);
+    // Glass, then the roof on top of it, rounded off at the edges.
+    const eaves = high - 0.09;
+    const share = (eaves - low) / (high - low);
+    const [r0, r1] = [x0 + tail * share, x1 - rake * share];
+    tapered(m, { x0, x1, w: w - 0.2, h: low - 0.03 }, { x0: r0, x1: r1, w: w - 0.46, h: eaves }, GLASS, PAINT);
+    tapered(m, { x0: r0 - 0.02, x1: r1 + 0.02, w: w - 0.42, h: eaves }, { x0: r0 + 0.16, x1: r1 - 0.2, w: w - 0.66, h: high }, PAINT, PAINT);
     // The pillar between the doors.
     const mid = (x0 + tail + x1 - rake) / 2;
-    tapered(m, { x0: mid - 0.05, x1: mid + 0.05, w: w - 0.18, h: low }, { x0: mid - 0.05, x1: mid + 0.05, w: w - 0.48, h: high }, PAINT, PAINT);
+    tapered(m, { x0: mid - 0.05, x1: mid + 0.05, w: w - 0.18, h: low }, { x0: mid - 0.05, x1: mid + 0.05, w: w - 0.44, h: high - 0.08 }, PAINT, PAINT);
   };
   const face = (h: number, mirrorAt: number, mirrorHeight: number) => {
     for (const side of [-1, 1]) {
-      m.box(front - 0.07, side * (w / 2 - 0.34), 0.12, 0.36, 0, h, h + 0.17, LIGHT);
+      m.marked(2.2, () => m.box(front - 0.06, side * (w / 2 - 0.36), 0.14, 0.34, 0, h, h + 0.15, LIGHT));
       m.box(mirrorAt, side * (w / 2 + 0.06), 0.14, 0.2, 0, mirrorHeight, mirrorHeight + 0.16, TRIM);
     }
     m.box(front - 0.02, 0, 0.1, w - 1.05, 0, h - 0.08, h + 0.1, TRIM); // grille
@@ -100,7 +134,7 @@ export function buildCar(kind: number) {
         m.box(front - 0.7, 0, 0.9, w - 0.5, 0, 0.8, 0.87, "#1b53d9");
       }
       if (carShapes[kind].name === "Taxi") {
-        m.box(-0.2, 0, 0.3, 0.8, 0, 1.42, 1.62, "#fffbe8");
+        m.marked(1.4, () => m.box(-0.2, 0, 0.3, 0.8, 0, 1.42, 1.62, "#fffbe8"));
         for (let i = 0; i < 8; i++) {
           // Checkered band along the doors.
           for (const side of [-1, 1]) m.box(-1.1 + i * 0.3, side * (w / 2 - 0.045), 0.15, 0.05, 0, i % 2 ? 0.62 : 0.72, i % 2 ? 0.72 : 0.82, TRIM);
@@ -168,16 +202,26 @@ export function buildCar(kind: number) {
     default: // bus
       wheels(0.5, back + 2.6, front - 2.4);
       m.box(0, 0, length, w, 0, 0.36, 1.2, PAINT);
-      m.box(0, 0, length - 0.06, w - 0.06, 0, 1.2, 2.35, GLASS);
+      m.marked(4, () => m.box(0, 0, length - 0.06, w - 0.06, 0, 1.2, 2.35, GLASS)); // lit inside
       m.box(0, 0, length, w, 0, 2.35, 2.85, PAINT);
       for (let x = back + 1.4; x < front - 1; x += 1.5) m.box(x, 0, 0.12, w - 0.02, 0, 1.2, 2.35, PAINT);
       m.box(0, 0, length + 0.02, w + 0.02, 0, 0.92, 1.06, "#ece8de"); // stripe
-      m.box(front, 0, 0.06, 1.5, 0, 2.42, 2.72, "#ffb81c"); // destination sign
+      m.marked(1.5, () => m.box(front, 0, 0.06, 1.5, 0, 2.42, 2.72, "#ffb81c")); // destination sign
       for (const x of [front - 1.05, 0.4]) m.box(x, w / 2, 0.95, 0.05, 0, 0.45, 2.3, "#54646f"); // doors on the curb side
       m.box(-2, 0, 2.4, 1.5, 0, 2.85, 3.08, "#d8d4ca");
       face(0.66, front - 0.05, 1.9);
   }
   return m.build();
+}
+
+/** The dark hollow a wheel sits in. */
+function arch(m: MeshBuilder, x: number, y: number, radius: number) {
+  const r = radius + 0.075;
+  const out: P3 = [0, 0, Math.sign(y)];
+  for (let i = 0; i < 10; i++) {
+    const [a, b] = [(i / 10) * Math.PI, ((i + 1) / 10) * Math.PI];
+    m.tri([x, radius * 0.8, y], [x + r * Math.cos(a), radius + r * Math.sin(a), y], [x + r * Math.cos(b), radius + r * Math.sin(b), y], out, TRIM);
+  }
 }
 
 function motorbike(m: MeshBuilder) {

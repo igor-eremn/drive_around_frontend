@@ -15,8 +15,17 @@ export class MeshBuilder {
   private facade: number[] = [];
   private index: number[] = [];
   private rgb = new Map<string, THREE.Color>();
+  private mark: [number, number] = [-1, -1];
+
+  /** Everything built inside shines at night, or is water. */
+  marked(mark: "water" | number, build: () => void) {
+    this.mark = mark === "water" ? [-3, 0] : [-2, mark];
+    build();
+    this.mark = [-1, -1];
+  }
 
   private vertex(p: P3, n: P3, color: string, u: number, v: number) {
+    if (u < 0) [u, v] = this.mark;
     let c = this.rgb.get(color);
     if (!c) this.rgb.set(color, (c = new THREE.Color(toMaterial(color))));
     this.position.push(...p);
@@ -131,6 +140,21 @@ export class MeshBuilder {
         [nu * cos - nv * sin, 0, nu * sin + nv * cos], wall, floors ? [width, bottom, top] : undefined);
     }
     this.quad(at(-hw, -hd, top), at(hw, -hd, top), at(hw, hd, top), at(-hw, hd, top), [0, 1, 0], roof);
+  }
+
+  /** A skin over rings of points, from one end to the other. It shades smoothly along it. */
+  loft(rings: P3[][], color: string) {
+    for (let r = 1; r < rings.length; r++) {
+      for (let i = 1; i < rings[r].length; i++) {
+        const [a, b, c, d] = [rings[r - 1][i - 1], rings[r][i - 1], rings[r][i], rings[r - 1][i]];
+        const [ux, uy, uz] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        const [vx, vy, vz] = [d[0] - b[0], d[1] - b[1], d[2] - b[2]];
+        const n: P3 = [uz * vy - uy * vz, ux * vz - uz * vx, uy * vx - ux * vy];
+        const long = Math.hypot(...n);
+        if (long < 1e-6) continue;
+        this.quad(a, b, c, d, [n[0] / long, n[1] / long, n[2] / long], color);
+      }
+    }
   }
 
   /** A smooth ball. */

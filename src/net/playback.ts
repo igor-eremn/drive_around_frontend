@@ -12,6 +12,11 @@ export class Playback {
   lights: Uint8Array = new Uint8Array(0);
   count = 0;
 
+  /** The moment shown, in simulation steps. */
+  get time() {
+    return this.playhead;
+  }
+
   private frames: Frame[] = [];
   private playhead = 0;
   private drift = 0; // how far behind schedule it runs, in frames, averaged
