@@ -11,7 +11,7 @@ npm run dev
 It needs the [backend](https://github.com/igor-eremn/drive_around_backend) running on port 8080. To
 use another address, set `VITE_BACKEND_WS_URL` (default `ws://localhost:8080/ws`).
 
-![The city at night, with the panels](https://raw.githubusercontent.com/igor-eremn/drive_around/new-look/docs/images/night.jpg)
+![The city at night, with the panels](https://raw.githubusercontent.com/igor-eremn/drive_around/main/docs/images/night.jpg)
 
 ## Controls
 
