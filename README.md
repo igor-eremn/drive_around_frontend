@@ -27,7 +27,7 @@ use another address, set `VITE_BACKEND_WS_URL` (default `ws://localhost:8080/ws`
 | Show traffic | Colour streets from green (free) to red (jammed) |
 | Traffic settings | Number of cars, restart, and how many drivers avoid jams |
 | Streets | Close streets, now or on a schedule, and reopen them |
-| What if… | Split the city into two futures |
+| What if… | Split the city into two futures: a closed street, other drivers, or learned lights |
 | Drag the red line | See more of either future |
 | Esc | Stop following, or cancel closing a street |
 

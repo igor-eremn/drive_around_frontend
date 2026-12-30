@@ -73,6 +73,12 @@ export function WhatIf() {
               {share ? "everyone" : "nobody"} avoids jams
             </button>
           ))}
+          <button type="button" onClick={start(() => {
+            useApp.setState({ splitAt: 0.5 });
+            send("splitLights", server.learned ? 0 : 1);
+          })}>
+            {server.learned ? "a timer runs the lights" : "learned lights take over"}
+          </button>
         </div>
       )}
     </div>

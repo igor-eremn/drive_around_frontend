@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { selectCar, send } from "../net/connection";
-import type { Stats } from "../net/protocol";
+import type { Split, Stats } from "../net/protocol";
 import { useApp } from "../store";
 import { changeName } from "./changeName";
+import { finalTest } from "./finalTest";
 import { WhatIf } from "./Futures";
 import { StreetsButton } from "./Streets";
 
@@ -51,6 +52,12 @@ function clock(seconds: number) {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
+/** Average over the trips finished since the split. */
+function waitSince(s: Stats, split: Split) {
+  const trips = s.trips - split.trips;
+  return trips > 0 ? `${Math.round((s.waited - split.waited) / trips)} s` : "…";
+}
+
 /** Live numbers and the settings that shape the traffic. */
 export function CityPlate() {
   const [stats, changed] = useApp((s) => s.stats);
@@ -63,6 +70,7 @@ export function CityPlate() {
   const rows: [label: string, value: (s: Stats) => string][] = server.split
     ? [
         ["Trips since then", (s) => number.format(s.trips - server.split!.trips)],
+        ["Wait on those trips", (s) => waitSince(s, server.split!)],
         ["Standing still", (s) => number.format(s.waiting)],
         ["Average speed", (s) => `${s.avgSpeed} km/h`],
         ["Longest jam", (s) => cars(s.jam?.held ?? 0)],
@@ -76,6 +84,7 @@ export function CityPlate() {
         ["Wait per trip", (s) => `${s.avgWait} s`],
         ["Trips finished", (s) => number.format(s.trips)],
         ["Running for", (s) => clock(s.seconds)],
+        ["Traffic lights", () => (server.learned ? "Learned" : "Timer")],
       ];
   return (
     <section className={server.split ? "card city wide" : "card city"} aria-label="City traffic">
@@ -101,7 +110,7 @@ export function CityPlate() {
       </table>
       {server.split ? (
         <>
-          <p className="note">One run each, so small differences are chance.</p>
+          <p className="note">One run each, so small differences are chance.{server.split.kind === "lights" && ` ${finalTest(server.cars)}`}</p>
           <div className="keep">
             <button type="button" onClick={() => send("keep", 0)}>
               Keep as it is

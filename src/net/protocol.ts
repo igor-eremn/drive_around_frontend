@@ -5,6 +5,8 @@ export type ServerState = {
   paused: boolean;
   /** Percent of drivers who know where the jams are. */
   navigation: number;
+  /** A trained network runs the lights, not the timer. */
+  learned: boolean;
   cars: number;
   maxCars: number;
   /** What sets the second future apart, or null while there is only one. */
@@ -12,12 +14,14 @@ export type ServerState = {
 };
 
 export type Split = {
-  kind: "close" | "navigation";
-  /** A link of the closed street, or the percentage of drivers with navigation. */
+  kind: "close" | "navigation" | "lights";
+  /** A link of the closed street, the percentage of drivers with navigation, or 1 for learned lights and 0 for the timer. */
   value: number;
   step: number;
   /** Trips finished before the split. */
   trips: number;
+  /** Seconds waited on those trips. */
+  waited: number;
 };
 
 /** 0 is the city as it is, 1 the changed one. */
@@ -56,6 +60,8 @@ export type Stats = {
   waiting: number;
   trips: number;
   avgWait: number;
+  /** Seconds waited on all finished trips together. */
+  waited: number;
   avgSpeed: number;
   /** By link, percent of free-flow speed, or -1 if closed. */
   flow: number[];
@@ -88,7 +94,7 @@ export type ServerMessage =
   | { type: "car"; data: { future: Future; about: CarDetail } }
   | { type: "notice"; data: string };
 
-export type Command = "watch" | "speed" | "paused" | "navigation" | "cars" | "restart" | "close" | "reopen" | "splitClose" | "splitNavigation" | "keep";
+export type Command = "watch" | "speed" | "paused" | "navigation" | "cars" | "restart" | "close" | "reopen" | "splitClose" | "splitNavigation" | "splitLights" | "keep";
 
 export const Flag = { parked: 1, braking: 2, left: 4, right: 8, waiting: 16, jammed: 32 } as const;
 
