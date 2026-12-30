@@ -112,8 +112,26 @@ body,
   font-weight: 700;
   line-height: 1.2;
 }
-.verdict + table {
+.verdict ~ table {
   margin-top: 10px;
+}
+.gains {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.gains li {
+  padding-left: 12px;
+  border-left: 8px solid #c6c4c0;
+}
+.gains li + li {
+  margin-top: 6px;
+}
+.gains .better {
+  border-color: #12b76a;
+}
+.gains .worse {
+  border-color: #f0203c;
 }
 .keep {
   display: flex;

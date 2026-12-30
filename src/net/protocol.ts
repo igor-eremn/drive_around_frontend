@@ -65,6 +65,8 @@ export type Stats = {
   avgSpeed: number;
   /** By link, percent of free-flow speed, or -1 if closed. */
   flow: number[];
+  /** By link, seconds all cars together have stood there since the start. */
+  stood: number[];
   jam: Jam | null;
   closures: Closure[];
   /** Jams of ten cars or more. */

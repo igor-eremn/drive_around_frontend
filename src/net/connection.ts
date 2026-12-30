@@ -70,7 +70,7 @@ function receive(message: ServerMessage) {
       // The changed future ends, or starts at the present.
       if (!message.data.split) {
         playbackOf(1).clear();
-        useApp.setState((s) => ({ future: 0, stats: [s.stats[0], null], details: [s.details[0], null], junctions: [s.junctions[0], null] }));
+        useApp.setState((s) => ({ paint: s.paint === "gains" ? null : s.paint, future: 0, stats: [s.stats[0], null], details: [s.details[0], null], junctions: [s.junctions[0], null] }));
       } else if (useApp.getState().server?.split?.step !== message.data.split.step) {
         playbackOf(1).clear();
         useApp.setState({ closing: null });

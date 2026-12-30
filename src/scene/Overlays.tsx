@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { Polyline } from "../city/polyline";
@@ -7,6 +7,7 @@ import { send } from "../net/connection";
 import { playbackOf } from "../net/playback";
 import type { Closure, Future } from "../net/protocol";
 import { useApp } from "../store";
+import { gains } from "../ui/compare";
 import { MeshBuilder, type P3 } from "./meshBuilder";
 import { palette } from "./palette";
 import { inFuture } from "./model";
@@ -296,9 +297,8 @@ const SLOW = new THREE.Color("#f0203c");
 const BUSY = new THREE.Color("#ffb400");
 const CLEAR = new THREE.Color("#12b76a");
 
-/** Colours every road by how close traffic is to its free speed. */
-export function TrafficOverlay({ city, future }: { city: City; future: Future }) {
-  const flow = useApp((s) => s.stats[future]?.flow);
+/** Lays a colour over every road. */
+function RoadPaint({ city, material, colorOf }: { city: City; material: THREE.Material; colorOf: (link: number, c: THREE.Color) => void }) {
   const built = useMemo(() => {
     const m = new MeshBuilder();
     const linkOfVertex: number[] = [];
@@ -310,23 +310,50 @@ export function TrafficOverlay({ city, future }: { city: City; future: Future })
     return { geometry: m.build(), linkOfVertex };
   }, [city]);
   useEffect(() => () => built.geometry.dispose(), [built]);
-  const material = useMemo(() => inFuture(new THREE.MeshBasicMaterial({ vertexColors: true, ...overlay, opacity: 0.65 }), future), [future]);
 
   useEffect(() => {
-    if (!flow) return;
     const colors = built.geometry.getAttribute("color");
     const c = new THREE.Color();
     built.linkOfVertex.forEach((link, i) => {
-      const f = flow[link] / 100;
-      if (f < 0) c.set(palette.street);
-      else if (f < 0.5) c.lerpColors(SLOW, BUSY, Math.max(0, (f - 0.2) / 0.3));
-      else c.lerpColors(BUSY, CLEAR, Math.min(1, (f - 0.5) / 0.4));
+      colorOf(link, c);
       colors.setXYZ(i, c.r, c.g, c.b);
     });
     colors.needsUpdate = true;
-  }, [flow, built]);
+  }, [colorOf, built]);
 
-  return (
-    <mesh geometry={built.geometry} material={material} />
-  );
+  return <mesh geometry={built.geometry} material={material} />;
+}
+
+const paintMaterial = () => new THREE.MeshBasicMaterial({ vertexColors: true, ...overlay, opacity: 0.65 });
+
+/** Colours every road by how close traffic is to its free speed. */
+export function TrafficOverlay({ city, future }: { city: City; future: Future }) {
+  const flow = useApp((s) => s.stats[future]?.flow);
+  const material = useMemo(() => inFuture(paintMaterial(), future), [future]);
+  const colorOf = useCallback((link: number, c: THREE.Color) => {
+    const f = (flow?.[link] ?? 100) / 100;
+    if (f < 0) c.set(palette.street);
+    else if (f < 0.5) c.lerpColors(SLOW, BUSY, Math.max(0, (f - 0.2) / 0.3));
+    else c.lerpColors(BUSY, CLEAR, Math.min(1, (f - 0.5) / 0.4));
+  }, [flow]);
+  return <RoadPaint city={city} material={material} colorOf={colorOf} />;
+}
+
+const SAME = new THREE.Color(palette.street);
+
+/** Colours whole streets by whether the compared change helped them, on both sides of the line. */
+export function GainsOverlay({ city }: { city: City }) {
+  const split = useApp((s) => s.server?.split);
+  const [left, right] = useApp((s) => s.stats);
+  const material = useMemo(() => paintMaterial(), []);
+  useEffect(() => () => material.dispose(), [material]);
+  const colorOf = useMemo(() => {
+    const byStreet = new Map(split && left && right ? gains(split, city, [left, right]).map((g) => [g.street, g]) : []);
+    return (link: number, c: THREE.Color) => {
+      const gain = byStreet.get(city.roads[city.links[link].road].name);
+      if (!gain?.clear) c.copy(SAME);
+      else c.lerpColors(SAME, gain.cars < 0 ? CLEAR : SLOW, Math.min(1, 0.4 + Math.abs(gain.cars) / 25));
+    };
+  }, [city, split, left, right]);
+  return <RoadPaint city={city} material={material} colorOf={colorOf} />;
 }

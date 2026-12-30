@@ -14,7 +14,7 @@ import { model } from "./model";
 // Chase and top follow the selected car.
 
 const MIN_DISTANCE = 14;
-const MAX_DISTANCE = 1500;
+const MAX_DISTANCE = 2600; // the whole city from above
 const HALF_WIDTH = 1080; // how far the camera's focus may leave the center
 const HALF_HEIGHT = 850;
 const PICK_RADIUS = 26; // pixels
@@ -58,10 +58,12 @@ export default function CameraRig() {
 
   // The map button tilts the camera; after that the pointer may tilt it back.
   const tilt = useRef<number | null>(null);
+  const flyingOut = useRef(false);
   useEffect(
     () =>
       useApp.subscribe((s, before) => {
         if (s.flat !== before.flat && !s.tilting) tilt.current = s.flat ? 0.01 : 0.9;
+        if (s.paint !== before.paint) flyingOut.current = s.paint === "gains"; // it is about the whole city
       }),
     [],
   );
@@ -97,6 +99,7 @@ export default function CameraRig() {
       camera.lookAt(look.current);
     } else if (controls.current) {
       steer(camera, controls.current.target, held, zooming, dt);
+      if (flyingOut.current) flyingOut.current = flyOut(camera, controls.current.target, dt);
       tilt.current = lean(camera, controls.current.target, tilt.current, dt);
       look.current.copy(controls.current.target);
     }
@@ -137,6 +140,21 @@ function steer(camera: THREE.Camera, target: THREE.Vector3, held: Set<string>, z
     offset.setLength(distance);
   }
   camera.position.copy(target).add(offset);
+}
+
+/** Moves the camera toward a view of the whole city, north up; says whether it still has to go on. */
+function flyOut(camera: THREE.Camera, target: THREE.Vector3, dt: number): boolean {
+  if (!(camera instanceof THREE.PerspectiveCamera)) return false;
+  const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const goal = Math.min(MAX_DISTANCE, Math.max(HALF_HEIGHT, HALF_WIDTH / camera.aspect) / half);
+  const ease = 1 - Math.exp(-4 * dt);
+  const at = new THREE.Spherical().setFromVector3(camera.position.clone().sub(target));
+  target.multiplyScalar(1 - ease);
+  at.radius += (goal - at.radius) * ease;
+  at.theta *= 1 - ease;
+  camera.position.setFromSpherical(at).add(target);
+  camera.lookAt(target);
+  return Math.abs(goal - at.radius) > 5 || target.length() > 2 || Math.abs(at.theta) > 0.005;
 }
 
 /** Turns the camera toward an angle from straight down; returns null once there. */

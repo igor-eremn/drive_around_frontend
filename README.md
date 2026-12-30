@@ -30,6 +30,7 @@ use another address, set `VITE_BACKEND_WS_URL` (default `ws://localhost:8080/ws`
 | Streets | Close streets, now or on a schedule, and reopen them |
 | Smart lights | Switch every traffic light between the timer and the trained network |
 | Compare | Split the city in two: smart lights and the timer, or a street open and closed |
+| Which streets gained? | In a comparison: green streets have fewer cars standing, red ones more, grey ones no clear difference |
 | Drag the red line | See more of either future |
 | Esc | Stop following, close the traffic light card, or cancel closing a street |
 

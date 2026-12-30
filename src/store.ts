@@ -30,7 +30,8 @@ type AppState = {
   /** The camera, not a button, is changing `flat`. */
   tilting: boolean;
   camera: CameraMode;
-  showTraffic: boolean;
+  /** What the roads are coloured by: how fast they flow, or whether the compared change helped them. */
+  paint: "traffic" | "gains" | null;
 };
 
 export const useApp = create<AppState>(() => ({
@@ -51,5 +52,5 @@ export const useApp = create<AppState>(() => ({
   flat: false,
   tilting: false,
   camera: "free",
-  showTraffic: false,
+  paint: null,
 }));

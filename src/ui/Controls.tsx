@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { selectCar, send } from "../net/connection";
+import type { City } from "../city/types";
 import type { Split, Stats } from "../net/protocol";
 import { useApp } from "../store";
-import { sideNames, verdict } from "./compare";
+import { gains, sideNames, tooEarly, verdict } from "./compare";
 import { finalTest } from "./finalTest";
 import { Compare } from "./Futures";
 import { StreetsButton } from "./Streets";
@@ -12,7 +13,7 @@ const SPEEDS = [1, 2, 4, 8];
 /** Playback bar at the bottom of the screen. */
 export function PlaybackBar() {
   const server = useApp((s) => s.server);
-  const showTraffic = useApp((s) => s.showTraffic);
+  const paint = useApp((s) => s.paint);
   const flat = useApp((s) => s.flat);
   const following = useApp((s) => s.selected !== null && s.camera !== "free");
   if (!server) return null;
@@ -31,7 +32,7 @@ export function PlaybackBar() {
           </button>
         ))}
       </div>
-      <button type="button" aria-pressed={showTraffic} onClick={() => useApp.setState({ showTraffic: !showTraffic })}>
+      <button type="button" aria-pressed={paint === "traffic"} onClick={() => useApp.setState({ paint: paint === "traffic" ? null : "traffic" })}>
         Show traffic
       </button>
       <button type="button" aria-pressed={flat} disabled={following} onClick={() => useApp.setState({ flat: !flat })}>
@@ -61,6 +62,42 @@ function clock(seconds: number) {
 function waitSince(s: Stats, split: Split) {
   const trips = s.trips - split.trips;
   return trips > 0 ? `${Math.round((s.waited - split.waited) / trips)} s` : "…";
+}
+
+/** Colours the streets by who gained, and says what the colours mean. */
+function StreetGains({ split, city, stats }: { split: Split; city: City; stats: [Stats, Stats] }) {
+  const on = useApp((s) => s.paint === "gains");
+  const list = on ? gains(split, city, stats) : [];
+  const clear = list.filter((g) => g.clear);
+  const better = clear.filter((g) => g.cars < 0);
+  const worse = clear.filter((g) => g.cars > 0);
+  return (
+    <>
+      <button
+        type="button"
+        className="disclosure"
+        aria-expanded={on}
+        onClick={() => useApp.setState(on ? { paint: null } : { paint: "gains", flat: true, camera: "free" })}
+      >
+        Which streets gained?
+      </button>
+      {on && (
+        <ul className="gains">
+          <li className="better">
+            <b>{better.length} better.</b>
+            {better.length > 0 && ` ${better[0].street} most: ${Math.round(-better[0].cars)} fewer cars standing.`}
+          </li>
+          <li className="worse">
+            <b>{worse.length} worse.</b>
+            {worse.length > 0 && ` ${worse.at(-1)!.street} most: ${Math.round(worse.at(-1)!.cars)} more cars standing.`}
+          </li>
+          <li>
+            <b>{list.length - clear.length} about the same.</b>
+          </li>
+        </ul>
+      )}
+    </>
+  );
 }
 
 /** Live numbers and the settings that shape the traffic. */
@@ -96,6 +133,9 @@ export function CityPlate() {
     <section className={server.split ? "card city wide" : "card city"} aria-label="City traffic">
       {server.split && names && (
         <p className="verdict" role="status">{verdict(server.split, names, [stats, changed])}</p>
+      )}
+      {server.split && city && changed && !tooEarly(server.split, stats) && (
+        <StreetGains split={server.split} city={city} stats={[stats, changed]} />
       )}
       {(!server.split || details) && <table>
         {names && (

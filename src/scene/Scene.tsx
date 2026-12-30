@@ -7,7 +7,7 @@ import CameraRig from "./CameraRig";
 import Cars from "./Cars";
 import CityMesh from "./CityMesh";
 import Life from "./Life";
-import { ClosedStreets, JamThread, SelectedLight, SelectedRoute, StreetPicker, TrafficOverlay } from "./Overlays";
+import { ClosedStreets, GainsOverlay, JamThread, SelectedLight, SelectedRoute, StreetPicker, TrafficOverlay } from "./Overlays";
 import { palette } from "./palette";
 import Signals from "./Signals";
 import type { Future } from "../net/protocol";
@@ -19,7 +19,7 @@ const BOTH: Future[] = [0, 1];
 
 export default function Scene() {
   const city = useApp((s) => s.city);
-  const showTraffic = useApp((s) => s.showTraffic);
+  const paint = useApp((s) => s.paint);
   const closing = useApp((s) => s.closing);
   const futures = useApp((s) => (s.server?.split ? BOTH : ONE));
   const [dpr, setDpr] = useState(SHARP);
@@ -61,9 +61,10 @@ export default function Scene() {
               <Signals city={city} future={future} />
               <Cars city={city} future={future} />
               <ClosedStreets city={city} future={future} />
-              {showTraffic && <TrafficOverlay city={city} future={future} />}
+              {paint === "traffic" && <TrafficOverlay city={city} future={future} />}
             </Fragment>
           ))}
+          {paint === "gains" && <GainsOverlay city={city} />}
           <SelectedRoute />
           <SelectedLight city={city} />
           <JamThread />
