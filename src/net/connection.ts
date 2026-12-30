@@ -12,8 +12,15 @@ export function send(type: Command, value = 0, plan?: ClosurePlan) {
 }
 
 export function selectCar(id: number | null, future: Future = useApp.getState().future) {
-  useApp.setState((s) => ({ selected: id, future, details: [null, null], camera: id === null ? "free" : s.camera }));
+  useApp.setState((s) => ({ selected: id, light: null, future, details: [null, null], camera: id === null ? "free" : s.camera }));
   send("watch", id ?? -1);
+  send("watchLight", -1);
+}
+
+export function selectLight(junction: number | null, future: Future = useApp.getState().future) {
+  selectCar(null, future);
+  useApp.setState({ light: junction, junctions: [null, null] });
+  send("watchLight", junction ?? -1);
 }
 
 /** Connects, and keeps reconnecting until the returned function is called. */
@@ -28,6 +35,7 @@ export function connect(): () => void {
     ws.onopen = () => {
       useApp.setState({ connected: true });
       send("watch", useApp.getState().selected ?? -1);
+      send("watchLight", useApp.getState().light ?? -1);
     };
     ws.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
       if (typeof data === "string") receive(JSON.parse(data) as ServerMessage);
@@ -62,7 +70,7 @@ function receive(message: ServerMessage) {
       // The changed future ends, or starts at the present.
       if (!message.data.split) {
         playbackOf(1).clear();
-        useApp.setState((s) => ({ future: 0, stats: [s.stats[0], null], details: [s.details[0], null] }));
+        useApp.setState((s) => ({ future: 0, stats: [s.stats[0], null], details: [s.details[0], null], junctions: [s.junctions[0], null] }));
       } else if (useApp.getState().server?.split?.step !== message.data.split.step) {
         playbackOf(1).clear();
         useApp.setState({ closing: null });
@@ -76,6 +84,10 @@ function receive(message: ServerMessage) {
     case "car":
       if (message.data.about.id !== useApp.getState().selected) break;
       useApp.setState((s) => ({ details: replace(s.details, message.data.future, message.data.about) }));
+      break;
+    case "junction":
+      if (message.data.about.id !== useApp.getState().light) break;
+      useApp.setState((s) => ({ junctions: replace(s.junctions, message.data.future, message.data.about) }));
       break;
     case "notice":
       useApp.setState({ notice: message.data });

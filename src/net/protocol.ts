@@ -87,14 +87,46 @@ export type CarDetail = {
   jam: Jam | null;
 };
 
+/** What a light sees on the streets that get green together. */
+export type Crowd = {
+  street: string;
+  /** Cars within 80 m. */
+  near: number;
+  standing: number;
+  /** Seconds the longest has stood here. */
+  longest: number;
+  /** Percent of the room behind the junction that is taken. */
+  ahead: number;
+};
+
+export type Junction = {
+  id: number;
+  /** The crowd whose turn it is. */
+  phase: 0 | 1;
+  /** Or it is just changing to the other one. */
+  green: boolean;
+  since: number;
+  crowds: [Crowd, Crowd];
+  /** What it wants now, or while it changes, why it did. */
+  decision: {
+    switch: boolean;
+    why: "new" | "limit" | "clock" | "near" | "soon" | "network" | "";
+    /** Of staying and of changing, if the network decides. */
+    costs: [number, number];
+    /** Seconds until the timer changes it. */
+    left: number;
+  };
+};
+
 export type ServerMessage =
   | { type: "city"; data: City }
   | { type: "state"; data: ServerState }
   | { type: "stats"; data: { future: Future; about: Stats } }
   | { type: "car"; data: { future: Future; about: CarDetail } }
+  | { type: "junction"; data: { future: Future; about: Junction } }
   | { type: "notice"; data: string };
 
-export type Command = "watch" | "speed" | "paused" | "navigation" | "cars" | "restart" | "close" | "reopen" | "splitClose" | "splitNavigation" | "splitLights" | "keep";
+export type Command = "watch" | "watchLight" | "speed" | "paused" | "navigation" | "cars" | "restart" | "close" | "reopen" | "splitClose" | "splitNavigation" | "splitLights" | "keep";
 
 export const Flag = { parked: 1, braking: 2, left: 4, right: 8, waiting: 16, jammed: 32 } as const;
 

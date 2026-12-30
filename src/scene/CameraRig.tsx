@@ -1,10 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { MapControls } from "@react-three/drei";
 import type { MapControls as MapControlsImpl } from "three-stdlib";
 import * as THREE from "three";
 import { playbackOf } from "../net/playback";
-import { selectCar } from "../net/connection";
+import type { City } from "../city/types";
+import { selectCar, selectLight } from "../net/connection";
 import type { Future } from "../net/protocol";
 import { useApp } from "../store";
 import { model } from "./model";
@@ -41,7 +42,7 @@ export default function CameraRig() {
   const following = mode !== "free" && selected !== null;
 
   useKeyboard(keys);
-  usePicking();
+  usePicking(useApp((s) => s.city));
 
   useEffect(() => {
     settled.current = false;
@@ -188,10 +189,20 @@ function useKeyboard(keys: React.RefObject<Set<string>>) {
   }, [keys]);
 }
 
-/** Clicking selects the car nearest the pointer, so far-away cars are easy to hit. */
-function usePicking() {
+/** The junctions with lights: their middle, and how far their asphalt reaches. */
+function signalled(city: City | null) {
+  return (city?.junctions ?? []).filter((j) => j.signal).map(({ id, outline }) => {
+    const box = new THREE.Box3().setFromArray(outline);
+    const middle = box.getCenter(new THREE.Vector3());
+    return { id, at: new THREE.Vector3(middle.x, middle.z, middle.y), reach: Math.max(box.max.x - box.min.x, box.max.y - box.min.y) / 2 };
+  });
+}
+
+/** Clicking selects the car or light nearest the pointer, so far-away ones are easy to hit. */
+function usePicking(city: City | null) {
   const camera = useThree((s) => s.camera);
   const canvas = useThree((s) => s.gl.domElement);
+  const junctions = useMemo(() => signalled(city), [city]);
   useEffect(() => {
     let start: [number, number] = [0, 0];
     const down = (e: PointerEvent) => (start = [e.clientX, e.clientY]);
@@ -203,16 +214,28 @@ function usePicking() {
       const future: Future = server?.split && e.clientX > box.left + splitAt * box.width ? 1 : 0;
       const playback = playbackOf(future);
       const p = new THREE.Vector3();
+      const away = () => (p.z > 1 ? Infinity : Math.hypot(box.left + ((p.x + 1) / 2) * box.width - e.clientX, box.top + ((1 - p.y) / 2) * box.height - e.clientY));
       let best = -1;
       let bestDistance = PICK_RADIUS;
       for (let id = 0; id < playback.count; id++) {
         const k = id * 4;
         p.set(playback.poses[k], playback.poses[k + 2] + 0.8, playback.poses[k + 1]).project(camera);
-        if (p.z > 1) continue;
-        const d = Math.hypot(box.left + ((p.x + 1) / 2) * box.width - e.clientX, box.top + ((1 - p.y) / 2) * box.height - e.clientY);
+        const d = away();
         if (d < bestDistance) [best, bestDistance] = [id, d];
       }
-      if (best >= 0) selectCar(best, future);
+      // Close by, anywhere on the asphalt means the light, unless a car is there.
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2(((e.clientX - box.left) / box.width) * 2 - 1, 1 - ((e.clientY - box.top) / box.height) * 2), camera);
+      const ground = ray.ray.intersectPlane(new THREE.Plane(UP, 0), new THREE.Vector3());
+      let light = -1;
+      for (const { id, at, reach } of junctions) {
+        p.copy(at).project(camera);
+        const d = away();
+        if (d < bestDistance) [light, bestDistance] = [id, d];
+        else if (best < 0 && light < 0 && ground && ground.distanceTo(at) < reach + 3) light = id;
+      }
+      if (light >= 0) selectLight(light, future);
+      else if (best >= 0) selectCar(best, future);
     };
     canvas.addEventListener("pointerdown", down);
     canvas.addEventListener("click", click);
@@ -220,5 +243,5 @@ function usePicking() {
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("click", click);
     };
-  }, [camera, canvas]);
+  }, [camera, canvas, junctions]);
 }

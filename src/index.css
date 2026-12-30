@@ -284,6 +284,45 @@ body,
 .sign .twin {
   margin-top: 8px;
 }
+.light .does {
+  display: block;
+  font-size: 24px;
+  line-height: 1.1;
+}
+.light .because {
+  margin-top: 4px;
+}
+.light table {
+  width: 100%;
+  margin-top: 10px;
+}
+.light tbody th {
+  color: var(--quiet);
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+}
+.light thead th {
+  line-height: 1.1;
+  vertical-align: bottom;
+}
+.light td,
+.light thead th {
+  padding-left: 14px;
+  text-align: right;
+}
+.light td {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lamp {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  border-radius: 50%;
+}
 .sign .cameras {
   display: flex;
   gap: 4px;
@@ -407,6 +446,7 @@ body,
     bottom: 132px;
   }
   /* No room for both. */
+  .hud:has(.light) .panels,
   .panels:has(.streets) .city {
     display: none;
   }

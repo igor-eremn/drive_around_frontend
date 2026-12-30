@@ -66,7 +66,7 @@ export function StreetControl() {
       <button
         type="button"
         className="solid"
-        onClick={() => useApp.setState(closing ? { closing: null } : { closing: "real", notice: null, selected: null, camera: "free", flat: true })}
+        onClick={() => useApp.setState(closing ? { closing: null } : { closing: "real", notice: null, selected: null, light: null, camera: "free", flat: true })}
       >
         {closing ? "Cancel" : "Choose the street on the map"}
       </button>

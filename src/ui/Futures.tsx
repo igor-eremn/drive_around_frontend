@@ -62,7 +62,7 @@ export function WhatIf() {
       </button>
       {open && (
         <div className="card menu">
-          <button type="button" onClick={start(() => useApp.setState({ closing: "what-if", notice: null, selected: null, camera: "free", flat: true }))}>
+          <button type="button" onClick={start(() => useApp.setState({ closing: "what-if", notice: null, selected: null, light: null, camera: "free", flat: true }))}>
             a street closes
           </button>
           {[100, 0].filter((share) => share !== server.navigation).map((share) => (

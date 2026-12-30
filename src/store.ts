@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { City } from "./city/types";
-import type { CarDetail, ClosurePlan, Future, ServerState, Stats } from "./net/protocol";
+import type { CarDetail, ClosurePlan, Future, Junction, ServerState, Stats } from "./net/protocol";
 
 export type CameraMode = "free" | "chase" | "top";
 
@@ -12,7 +12,10 @@ type AppState = {
   stats: [Stats | null, Stats | null];
   details: [CarDetail | null, CarDetail | null];
   selected: number | null;
-  /** The future the selected car was picked in. */
+  /** The junction of the selected traffic light. Never set together with `selected`. */
+  light: number | null;
+  junctions: [Junction | null, Junction | null];
+  /** The future the selected car or light was picked in. */
   future: Future;
   /** Where the line between the futures is, as a share of the screen's width. */
   splitAt: number;
@@ -37,6 +40,8 @@ export const useApp = create<AppState>(() => ({
   stats: [null, null],
   details: [null, null],
   selected: null,
+  light: null,
+  junctions: [null, null],
   future: 0,
   splitAt: 0.5,
   closing: null,

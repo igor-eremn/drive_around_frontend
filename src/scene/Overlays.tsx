@@ -61,6 +61,31 @@ export function SelectedRoute() {
   );
 }
 
+const SEES = 80; // metres, as in the simulation
+
+/** The stretches of road the selected light watches, the same in both futures. */
+export function SelectedLight({ city }: { city: City }) {
+  const light = useApp((s) => s.light);
+  const geometry = useMemo(() => {
+    if (light === null) return null;
+    const m = new MeshBuilder();
+    for (const link of city.links) {
+      if (link.node !== light) continue;
+      const line = new Polyline(link.path);
+      m.strip(line, Math.max(0, line.length - SEES), line.length, -link.width / 2, link.width / 2, palette.route, 0.13);
+    }
+    return m.build();
+  }, [city, light]);
+  useEffect(() => () => geometry?.dispose(), [geometry]);
+  return (
+    geometry && (
+      <mesh geometry={geometry}>
+        <meshBasicMaterial color={palette.route} {...overlay} opacity={0.4} />
+      </mesh>
+    )
+  );
+}
+
 const LONGEST = 200;
 const FROM = new THREE.Vector3();
 const TO = new THREE.Vector3();

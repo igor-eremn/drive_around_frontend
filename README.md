@@ -16,6 +16,7 @@ use another address, set `VITE_BACKEND_WS_URL` (default `ws://localhost:8080/ws`
 | Input | Action |
 |---|---|
 | Click a car, type its number, or Surprise me | Follow it, and see what holds it up |
+| Click a junction with traffic lights | See what the light sees, and why it stays or changes |
 | Free, Chase, Above | Choose how the camera follows the car |
 | Longest jam | Jump to the car it starts with |
 | Drag, WASD or arrows | Move |
@@ -29,7 +30,7 @@ use another address, set `VITE_BACKEND_WS_URL` (default `ws://localhost:8080/ws`
 | Streets | Close streets, now or on a schedule, and reopen them |
 | What if… | Split the city into two futures: a closed street, other drivers, or learned lights |
 | Drag the red line | See more of either future |
-| Esc | Stop following, or cancel closing a street |
+| Esc | Stop following, close the traffic light card, or cancel closing a street |
 
 ## Structure
 
