@@ -107,6 +107,14 @@ body,
   color: var(--quiet);
   font-size: 15px;
 }
+.verdict {
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.verdict + table {
+  margin-top: 10px;
+}
 .keep {
   display: flex;
   gap: 8px;

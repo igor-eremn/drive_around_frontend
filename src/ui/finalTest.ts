@@ -9,5 +9,5 @@ const RESULTS = [
 /** What the final test found, for the number of cars nearest to this one. */
 export function finalTest(cars: number) {
   const near = RESULTS.reduce((a, b) => (Math.abs(b.cars - cars) < Math.abs(a.cars - cars) ? b : a));
-  return `In 10 test runs with ${near.cars.toLocaleString("en")} cars, trips waited ${near.learned} s with learned lights and ${near.timer} s with a well-tuned timer.`;
+  return `In 10 test runs with ${near.cars.toLocaleString("en")} cars, trips waited ${near.learned} s with smart lights and ${near.timer} s with a well-tuned timer.`;
 }

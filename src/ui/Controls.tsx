@@ -2,9 +2,9 @@ import { useState } from "react";
 import { selectCar, send } from "../net/connection";
 import type { Split, Stats } from "../net/protocol";
 import { useApp } from "../store";
-import { changeName } from "./changeName";
+import { sideNames, verdict } from "./compare";
 import { finalTest } from "./finalTest";
-import { WhatIf } from "./Futures";
+import { Compare } from "./Futures";
 import { StreetsButton } from "./Streets";
 
 const SPEEDS = [1, 2, 4, 8];
@@ -38,7 +38,12 @@ export function PlaybackBar() {
         Flat map
       </button>
       <StreetsButton />
-      <WhatIf />
+      {!server.split && (
+        <button type="button" aria-pressed={server.learned} onClick={() => send("lights", server.learned ? 0 : 1)}>
+          Smart lights
+        </button>
+      )}
+      <Compare />
     </div>
   );
 }
@@ -64,8 +69,10 @@ export function CityPlate() {
   const city = useApp((s) => s.city);
   const server = useApp((s) => s.server);
   const [open, setOpen] = useState(false);
+  const [details, setDetails] = useState(false);
   const [wanted, setWanted] = useState<number | null>(null);
   if (!stats || !server) return null;
+  const names = server.split && sideNames(server.split, city);
 
   const rows: [label: string, value: (s: Stats) => string][] = server.split
     ? [
@@ -84,17 +91,18 @@ export function CityPlate() {
         ["Wait per trip", (s) => `${s.avgWait} s`],
         ["Trips finished", (s) => number.format(s.trips)],
         ["Running for", (s) => clock(s.seconds)],
-        ["Traffic lights", () => (server.learned ? "Learned" : "Timer")],
       ];
   return (
     <section className={server.split ? "card city wide" : "card city"} aria-label="City traffic">
-      <table>
-        {server.split && (
+      {server.split && names && (
+        <p className="verdict" role="status">{verdict(server.split, names, [stats, changed])}</p>
+      )}
+      {(!server.split || details) && <table>
+        {names && (
           <thead>
             <tr>
               <td />
-              <th scope="col">As it is</th>
-              <th scope="col">{changeName(server.split, city)}</th>
+              {names.map((name) => <th key={name} scope="col">{name}</th>)}
             </tr>
           </thead>
         )}
@@ -107,16 +115,19 @@ export function CityPlate() {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table>}
       {server.split ? (
         <>
-          <p className="note">One run each, so small differences are chance.{server.split.kind === "lights" && ` ${finalTest(server.cars)}`}</p>
+          {details && <p className="note">One run each, so small differences are chance.{server.split.kind === "lights" && ` ${finalTest(server.cars)}`}</p>}
+          <button type="button" className="disclosure" aria-expanded={details} onClick={() => setDetails(!details)}>
+            Details
+          </button>
           <div className="keep">
             <button type="button" onClick={() => send("keep", 0)}>
-              Keep as it is
+              {server.split.kind === "lights" ? `Keep ${names![0].toLowerCase()}` : "Keep it open"}
             </button>
             <button type="button" onClick={() => send("keep", 1)}>
-              Keep the change
+              {server.split.kind === "lights" ? `Keep ${names![1].toLowerCase()}` : "Keep it closed"}
             </button>
           </div>
         </>

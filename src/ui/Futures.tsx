@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { send } from "../net/connection";
 import { useApp } from "../store";
-import { changeName } from "./changeName";
+import { sideNames } from "./compare";
 
 /** The line between two futures. Drag it to see more of either. */
 export function SplitLine() {
@@ -10,10 +10,11 @@ export function SplitLine() {
   const at = useApp((s) => s.splitAt);
   if (!split) return null;
   const move = (share: number) => useApp.setState({ splitAt: Math.min(0.97, Math.max(0.03, share)) });
+  const names = sideNames(split, city);
   return (
     <div className="split" style={{ left: `${at * 100}%` }}>
-      <span className="side left">As it is</span>
-      <span className="side right-side">{changeName(split, city)}</span>
+      <span className="side left">{names[0]}</span>
+      <span className="side right-side">{names[1]}</span>
       <div
         className="grip"
         role="slider"
@@ -38,8 +39,8 @@ export function SplitLine() {
   );
 }
 
-/** Starts a second future with one thing changed. */
-export function WhatIf() {
+/** Shows two futures side by side, with one thing changed in the second. */
+export function Compare() {
   const server = useApp((s) => s.server);
   const closing = useApp((s) => s.closing === "what-if");
   const [open, setOpen] = useState(false);
@@ -58,26 +59,18 @@ export function WhatIf() {
   return (
     <div className="what-if">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-        What if…
+        Compare
       </button>
       {open && (
         <div className="card menu">
-          <button type="button" onClick={start(() => useApp.setState({ closing: "what-if", notice: null, selected: null, light: null, camera: "free", flat: true }))}>
-            a street closes
-          </button>
-          {[100, 0].filter((share) => share !== server.navigation).map((share) => (
-            <button key={share} type="button" onClick={start(() => {
-              useApp.setState({ splitAt: 0.5 });
-              send("splitNavigation", share);
-            })}>
-              {share ? "everyone" : "nobody"} avoids jams
-            </button>
-          ))}
           <button type="button" onClick={start(() => {
             useApp.setState({ splitAt: 0.5 });
             send("splitLights", server.learned ? 0 : 1);
           })}>
-            {server.learned ? "a timer runs the lights" : "learned lights take over"}
+            Smart lights and the timer
+          </button>
+          <button type="button" onClick={start(() => useApp.setState({ closing: "what-if", notice: null, selected: null, light: null, camera: "free", flat: true }))}>
+            A street, open and closed
           </button>
         </div>
       )}

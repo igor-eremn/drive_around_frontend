@@ -14,8 +14,8 @@ export type ServerState = {
 };
 
 export type Split = {
-  kind: "close" | "navigation" | "lights";
-  /** A link of the closed street, the percentage of drivers with navigation, or 1 for learned lights and 0 for the timer. */
+  kind: "close" | "lights";
+  /** A link of the closed street, or 1 for learned lights and 0 for the timer. */
   value: number;
   step: number;
   /** Trips finished before the split. */
@@ -126,7 +126,7 @@ export type ServerMessage =
   | { type: "junction"; data: { future: Future; about: Junction } }
   | { type: "notice"; data: string };
 
-export type Command = "watch" | "watchLight" | "speed" | "paused" | "navigation" | "cars" | "restart" | "close" | "reopen" | "splitClose" | "splitNavigation" | "splitLights" | "keep";
+export type Command = "watch" | "watchLight" | "speed" | "paused" | "navigation" | "cars" | "restart" | "close" | "reopen" | "splitClose" | "splitLights" | "lights" | "keep";
 
 export const Flag = { parked: 1, braking: 2, left: 4, right: 8, waiting: 16, jammed: 32 } as const;
 
