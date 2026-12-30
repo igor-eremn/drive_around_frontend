@@ -44,7 +44,8 @@ export default function App() {
         )}
         {!connected && (
           <p className="card notice" role="status">
-            {ready ? "Lost the simulation server. Reconnecting…" : "Waiting for the simulation server on port 8080…"}
+            {ready ? "Lost the simulation server. Reconnecting…" : "Waiting for the simulation server on port 8080…"}{" "}
+            <a href="#languages">Visit the language city, it needs no server</a>
           </p>
         )}
       </div>

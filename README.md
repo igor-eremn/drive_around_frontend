@@ -36,6 +36,21 @@ use another address, set `VITE_BACKEND_WS_URL` (default `ws://localhost:8080/ws`
 | Which streets gained? | In a comparison: green streets have fewer cars standing, red ones more |
 | Esc | Stop following, close the traffic light card, or cancel closing a street |
 
+## The language city
+
+`http://localhost:5173/#languages` is a second city that needs no server. Its cars are driven by Go, Blood and JavaScript, all in the page.
+
+| Input | Action |
+|---|---|
+| Same time | Every language may think equally long, and gets cars until that time is used up |
+| Same cars | Every language has 40,000 cars. One that can't finish in time decides late, and its cars bump into others |
+| Time to think | The time for each language per step of 0.1 seconds |
+| Whole city, Street level | Two places to look from |
+
+The code is in `src/languages/`. `mixedCity.ts` is the shared city, `brains.ts` connects the languages, `worker.ts` runs it all beside the page, and `night.ts` draws it.
+`drivers/` holds the compiled programs; their source and `web/build.sh`, which updates them, are in
+[go-against-blood](https://github.com/igor-eremn/drive_around/tree/main/experiments/go-against-blood). A test checks that all three decide exactly the same.
+
 ## From a message to the picture
 
 ```mermaid
@@ -64,6 +79,7 @@ flowchart LR
 | `src/city/` | Types for the city, and paths sampled by distance |
 | `src/scene/` | Everything in 3D. `*Geometry.ts` files build meshes; `.tsx` files show them. `model.ts` is the look by day and night, `Trails.tsx` the streaks, `Side.tsx` the two cities, `CameraRig.tsx` the cameras |
 | `src/ui/` | Cards and charts. `history.ts` remembers the numbers for them, `compare.ts` words the results |
+| `src/languages/` | The language city, on its own |
 | `src/store.ts` | Shared state. Car positions stay out of it: they change every frame |
 
 ## Checks

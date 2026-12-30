@@ -1,0 +1,70 @@
+.languages {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  width: 330px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 150px);
+  overflow-y: auto;
+  padding: 14px 18px 16px;
+}
+.languages h1 {
+  font-size: 25px;
+  font-weight: 700;
+  line-height: 1.1;
+  margin-bottom: 6px;
+}
+.languages .quiet,
+.languages small {
+  color: var(--quiet);
+}
+.languages ul {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+  padding: 0;
+  list-style: none;
+}
+.languages li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  column-gap: 6px;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+.languages li b {
+  font-size: 23px;
+  line-height: 1;
+}
+.languages small {
+  font-size: 15px;
+}
+.languages li i {
+  grid-column: 1 / -1;
+  height: 8px;
+  min-width: 2px;
+  margin-top: 5px;
+  transition: width 0.25s linear;
+}
+.languages label {
+  display: block;
+  margin: 14px 0 12px;
+}
+.languages label span {
+  display: flex;
+  justify-content: space-between;
+}
+.languages input {
+  width: 100%;
+  accent-color: var(--wood);
+}
+.languages a {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .languages li i {
+    transition: none;
+  }
+}

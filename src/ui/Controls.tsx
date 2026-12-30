@@ -165,6 +165,7 @@ export function CityPlate() {
           </label>
         </div>
       )}
+      <a className="disclosure" href="#languages">Which language fills the city?</a>
     </section>
   );
 }
