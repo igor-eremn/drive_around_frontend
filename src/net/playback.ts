@@ -14,13 +14,14 @@ export class Playback {
 
   private frames: Frame[] = [];
   private playhead = 0;
+  private drift = 0; // how far behind schedule it runs, in frames, averaged
 
   push(frame: Frame) {
     const last = this.frames[this.frames.length - 1];
     if (last && frame.step === last.step) return; // paused
     if (last && (frame.step < last.step || frame.flags.length !== last.flags.length)) this.frames = [];
     this.frames.push(frame);
-    if (this.frames.length === 1) this.playhead = frame.step;
+    if (this.frames.length === 1) [this.playhead, this.drift] = [frame.step, 0];
     if (this.count !== frame.flags.length) {
       this.count = frame.flags.length;
       this.poses = frame.poses.slice();
@@ -43,32 +44,40 @@ export class Playback {
     const newest = frames[frames.length - 1].step;
     const spacing = frames.length > 1 ? newest - frames[frames.length - 2].step : 1;
 
-    // Aim to stay two frames behind; speed up or slow down a little to get there.
-    const lag = newest - this.playhead - spacing * 2;
-    if (lag > spacing * 10) this.playhead = newest - spacing * 2; // the tab was hidden
-    const correction = Math.max(-0.5, Math.min(0.5, (lag / spacing) * 0.15));
+    // Aim to stay two frames behind; speed up or slow down a little to get
+    // there. Averaged, or every arriving frame would jolt the clock.
+    const lag = (newest - this.playhead) / spacing - 2;
+    if (lag > 10) [this.playhead, this.drift] = [newest - spacing * 2, 0]; // the tab was hidden
+    else this.drift += (lag - this.drift) * (1 - Math.exp(-seconds * 1.5));
+    const correction = Math.max(-0.5, Math.min(0.5, this.drift * 0.2));
     this.playhead = Math.min(newest, this.playhead + seconds * STEPS_PER_SECOND * speed * (1 + correction));
 
-    while (frames.length > 2 && frames[1].step <= this.playhead) frames.shift();
+    // Between the middles of two gaps, curve past the frame in between. Straight
+    // lines from frame to frame would change speed and direction in jerks.
+    while (frames.length > 2 && (frames[1].step + frames[2].step) / 2 <= this.playhead) frames.shift();
     const from = frames[0];
-    const to = frames[1] ?? from;
-    const t = to === from ? 0 : Math.min(1, Math.max(0, (this.playhead - from.step) / (to.step - from.step)));
+    const at = frames[1] ?? from;
+    const to = frames[2] ?? at;
+    const start = (from.step + at.step) / 2;
+    const end = to === at ? at.step : (at.step + to.step) / 2;
+    const t = end > start ? Math.min(1, Math.max(0, (this.playhead - start) / (end - start))) : 1;
+    // Before the first curve there is only a straight line.
+    const before = this.playhead < start ? 1 - Math.max(0, this.playhead - from.step) / (at.step - from.step) : (1 - t) ** 2 / 2;
+    const after = to === at ? 0 : t ** 2 / 2;
 
-    const a = from.poses;
-    const b = to.poses;
-    for (let i = 0; i < a.length; i += 4) {
-      this.poses[i] = a[i] + (b[i] - a[i]) * t;
-      this.poses[i + 1] = a[i + 1] + (b[i + 1] - a[i + 1]) * t;
-      this.poses[i + 2] = a[i + 2] + (b[i + 2] - a[i + 2]) * t;
-      let turn = b[i + 3] - a[i + 3];
-      if (turn > Math.PI) turn -= Math.PI * 2;
-      else if (turn < -Math.PI) turn += Math.PI * 2;
-      this.poses[i + 3] = a[i + 3] + turn * t;
+    const [a, b, c] = [from.poses, at.poses, to.poses];
+    for (let i = 0; i < b.length; i++) {
+      let back = a[i] - b[i];
+      let on = c[i] - b[i];
+      if (i % 4 === 3) [back, on] = [shortTurn(back), shortTurn(on)];
+      this.poses[i] = b[i] + back * before + on * after;
     }
-    this.flags = from.flags;
-    this.lights = from.lights;
+    this.flags = at.flags;
+    this.lights = at.lights;
   }
 }
+
+const shortTurn = (d: number) => (d > Math.PI ? d - Math.PI * 2 : d < -Math.PI ? d + Math.PI * 2 : d);
 
 const futures = [new Playback(), new Playback()];
 

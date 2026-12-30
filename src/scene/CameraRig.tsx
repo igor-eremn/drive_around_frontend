@@ -11,7 +11,7 @@ import { useApp } from "../store";
 import { model } from "./model";
 
 // Free: drag to pan, scroll to zoom, right-drag to orbit, plus the keyboard.
-// Chase and top follow the selected car.
+// The other cameras follow the selected car: drag to look around it, scroll to zoom.
 
 const MIN_DISTANCE = 14;
 const MAX_DISTANCE = 2600; // the whole city from above
@@ -34,7 +34,10 @@ export default function CameraRig() {
   const look = useRef(new THREE.Vector3());
   const goal = useRef(new THREE.Vector3());
   const eye = useRef(new THREE.Vector3());
-  const zoom = useRef(1);
+  const orbit = useRef({ zoom: 1, turn: 0, tilt: 0 });
+  const facing = useRef(0); // the car's heading, turning softly
+  const car = useRef(new THREE.Vector3());
+  const near = useRef({ eye: new THREE.Vector3(), look: new THREE.Vector3() }); // camera and target, seen from the car
   const settled = useRef(false);
   const mode = useApp((s) => s.camera);
   const selected = useApp((s) => s.selected);
@@ -43,9 +46,11 @@ export default function CameraRig() {
 
   useKeyboard(keys);
   usePicking(useApp((s) => s.city));
+  useOrbit(orbit, following);
 
   useEffect(() => {
     settled.current = false;
+    orbit.current = { zoom: 1, turn: 0, tilt: 0 };
     // Leaving a follow camera: carry on looking at the same place.
     if (!following && look.current.lengthSq() > 0) controls.current?.target.copy(look.current);
   }, [following]);
@@ -79,23 +84,37 @@ export default function CameraRig() {
       const k = selected * 4;
       if (k >= playbackOf(future).poses.length) return;
       const [x, y, h, heading] = playbackOf(future).poses.subarray(k, k + 4);
-      zoom.current = THREE.MathUtils.clamp(zoom.current * (1 + zooming * 1.4 * dt), 0.5, 5);
-      const [fx, fz] = [Math.cos(heading), Math.sin(heading)];
-      if (mode === "chase") {
-        eye.current.set(x - fx * 14 * zoom.current, h + 7.2 * zoom.current, y - fz * 14 * zoom.current);
-        goal.current.set(x + fx * 9, h + 1, y + fz * 9);
+      const o = orbit.current;
+      o.zoom = THREE.MathUtils.clamp(o.zoom * (1 + zooming * 1.4 * dt), 0.4, 6);
+      if (!settled.current) facing.current = heading;
+      const off = Math.atan2(Math.sin(heading - facing.current), Math.cos(heading - facing.current));
+      facing.current += off * (1 - Math.exp(-(mode === "driver" ? 9 : 3.5) * dt));
+      const angle = facing.current + o.turn;
+      const [fx, fz] = [Math.cos(angle), Math.sin(angle)];
+      // Both relative to the car, so that it never moves on screen by itself.
+      if (mode === "driver") {
+        eye.current.set(fx * 0.4, 1.5, fz * 0.4);
+        goal.current.set(fx * 20, 1.1 - o.tilt * 15, fz * 20);
+      } else if (mode === "chase") {
+        const back = Math.cos(0.42 + o.tilt) * 17 * o.zoom;
+        eye.current.set(-fx * back, 1 + Math.sin(0.42 + o.tilt) * 17 * o.zoom, -fz * back);
+        goal.current.set(fx * 5, 1, fz * 5);
       } else {
-        eye.current.set(x, h + 75 * zoom.current, y + 0.5);
-        goal.current.set(x, h, y);
+        eye.current.set(0, 75 * o.zoom, 0.5);
+        goal.current.set(0, 0, 0);
       }
+      car.current.set(x, h, y);
       if (!settled.current) {
-        // Start from what the free camera was looking at, so it flies there.
+        // Fly there from wherever the camera is.
         settled.current = true;
         if (controls.current) look.current.copy(controls.current.target);
+        near.current.eye.copy(camera.position).sub(car.current);
+        near.current.look.copy(look.current).sub(car.current);
       }
-      const ease = 1 - Math.exp(-4 * dt);
-      camera.position.lerp(eye.current, ease);
-      look.current.lerp(goal.current, 1 - Math.exp(-6 * dt));
+      near.current.eye.lerp(eye.current, 1 - Math.exp(-5 * dt));
+      near.current.look.lerp(goal.current, 1 - Math.exp(-6 * dt));
+      camera.position.copy(car.current).add(near.current.eye);
+      look.current.copy(car.current).add(near.current.look);
       camera.lookAt(look.current);
     } else if (controls.current) {
       steer(camera, controls.current.target, held, zooming, dt);
@@ -103,7 +122,7 @@ export default function CameraRig() {
       tilt.current = lean(camera, controls.current.target, tilt.current, dt);
       look.current.copy(controls.current.target);
     }
-    fitDepth(camera, camera.position.distanceTo(look.current));
+    fitDepth(camera, mode === "driver" && following ? 5 : camera.position.distanceTo(look.current));
   }, -1);
 
   if (following) return null;
@@ -205,6 +224,30 @@ function useKeyboard(keys: React.RefObject<Set<string>>) {
       window.removeEventListener("blur", clear);
     };
   }, [keys]);
+}
+
+/** Dragging turns the camera around the followed car, the wheel moves it closer. */
+function useOrbit(orbit: React.RefObject<{ zoom: number; turn: number; tilt: number }>, on: boolean) {
+  const canvas = useThree((s) => s.gl.domElement);
+  useEffect(() => {
+    if (!on) return;
+    const move = (e: PointerEvent) => {
+      if (e.buttons === 0) return;
+      const o = orbit.current;
+      o.turn += e.movementX * 0.006;
+      o.tilt = THREE.MathUtils.clamp(o.tilt + e.movementY * 0.005, -0.3, 1);
+    };
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      orbit.current.zoom = THREE.MathUtils.clamp(orbit.current.zoom * Math.exp(e.deltaY * 0.001), 0.4, 6);
+    };
+    canvas.addEventListener("pointermove", move);
+    canvas.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      canvas.removeEventListener("pointermove", move);
+      canvas.removeEventListener("wheel", wheel);
+    };
+  }, [canvas, on, orbit]);
 }
 
 /** The junctions with lights: their middle, and how far their asphalt reaches. */

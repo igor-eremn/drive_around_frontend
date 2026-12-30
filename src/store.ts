@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { City } from "./city/types";
 import type { CarDetail, ClosurePlan, Future, Junction, ServerState, Stats } from "./net/protocol";
 
-export type CameraMode = "free" | "chase" | "top";
+export type CameraMode = "free" | "chase" | "driver" | "top";
 
 type AppState = {
   connected: boolean;

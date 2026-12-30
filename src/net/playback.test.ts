@@ -26,12 +26,28 @@ test("cars glide forward without jumps when frames arrive unevenly", () => {
   assert.ok(last > 45);
 });
 
+// A followed car stays still on screen only if its speed does.
+test("a steady car moves at a steady speed", () => {
+  const p = new Playback();
+  const moves: number[] = [];
+  let step = 0;
+  let last = 0;
+  for (let ms = 0; ms < 12000; ms += 16) {
+    if (ms >= step * 100 + (step % 4) * 8) p.push(frame(step, step++));
+    p.advance(0.016, 1);
+    if (ms > 6000) moves.push(p.poses[0] - last);
+    last = p.poses[0];
+  }
+  const mean = moves.reduce((a, b) => a + b) / moves.length;
+  assert.ok(Math.max(...moves.map((m) => Math.abs(m - mean))) < mean * 0.05, `${Math.min(...moves)} to ${Math.max(...moves)}`);
+});
+
 test("headings take the short way around", () => {
   const p = new Playback();
   p.push(frame(0, 0, 6.2));
   p.push(frame(1, 0, 0.1));
   p.advance(0.05, 1);
-  assert.ok(p.poses[3] >= 6.2 && p.poses[3] <= 6.4);
+  assert.ok(Math.cos(p.poses[3] - 6.29) > 0.99);
 });
 
 test("a restart starts over", () => {
@@ -44,17 +60,17 @@ test("a restart starts over", () => {
 });
 
 test("decodes the binary layout", () => {
-  const bytes = new DataView(new ArrayBuffer(9 + 1 + 8));
+  const bytes = new DataView(new ArrayBuffer(9 + 1 + 13));
   bytes.setUint32(0, 9, true);
   bytes.setUint16(4, 1, true);
   bytes.setUint16(6, 1, true);
   bytes.setUint8(8, 1);
   bytes.setUint8(9, 6);
-  bytes.setInt16(10, -20310, true);
-  bytes.setInt16(12, 15000, true);
-  bytes.setUint8(14, 160);
-  bytes.setUint16(15, 49152, true);
-  bytes.setUint8(17, 2);
+  bytes.setFloat32(10, -812.4, true);
+  bytes.setFloat32(14, 600, true);
+  bytes.setUint16(18, 8000, true);
+  bytes.setUint16(20, 49152, true);
+  bytes.setUint8(22, 2);
   const f = decodeFrame(bytes.buffer);
   assert.equal(f.future, 1);
   assert.equal(f.step, 9);

@@ -14,47 +14,104 @@ import { inFuture } from "./model";
 
 const overlay = { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 };
 
+const SLOW = new THREE.Color("#f0203c");
+const BUSY = new THREE.Color("#ffb400");
+const CLEAR = new THREE.Color("#12b76a");
+const ROUTE = new THREE.Color(palette.route);
+
+/** From red through amber to `clear`, by the percent of the free speed. */
+function flowColor(percent: number, c: THREE.Color, clear: THREE.Color) {
+  const f = percent / 100;
+  if (f < 0) return c.set(palette.street);
+  if (f < 0.5) return c.lerpColors(SLOW, BUSY, Math.max(0, (f - 0.2) / 0.3));
+  return c.lerpColors(BUSY, clear, Math.min(1, (f - 0.5) / 0.4));
+}
+
+const FINE = 2; // metres between the ribbon's corners: the car hides the first one
+
+/** A ribbon along the way, coloured by the traffic there. */
+function ribbon(route: number[], flow: number[], half: number) {
+  const line = new Polyline(route);
+  const position: number[] = [];
+  const color: number[] = [];
+  const index: number[] = [];
+  const c = new THREE.Color();
+  let point = 0;
+  for (let s = 0, i = 0; s <= line.length; s += FINE, i += 2) {
+    const { x, y, z, rx, ry } = line.at(s);
+    while (point < line.marks.length - 1 && line.marks[point + 1] <= s) point++;
+    for (const side of [-half, half]) {
+      position.push(x + rx * side, z + 0.3, y + ry * side);
+      flowColor(flow[point] ?? 100, c, ROUTE).toArray(color, color.length);
+    }
+    if (i > 0) index.push(i - 2, i - 1, i + 1, i - 2, i + 1, i);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(color, 3));
+  g.setIndex(index);
+  return g;
+}
+
+/** How much of the ribbon's start the car has already driven. */
+function driven(g: THREE.BufferGeometry, x: number, y: number) {
+  const p = g.getAttribute("position");
+  let best = 0;
+  let distance = Infinity;
+  // The car can only be near the start: the way is sent anew every second.
+  for (let i = 0; i < Math.min(p.count, 160); i += 2) {
+    const d = Math.hypot((p.getX(i) + p.getX(i + 1)) / 2 - x, (p.getZ(i) + p.getZ(i + 1)) / 2 - y);
+    if (d < distance) [best, distance] = [i / 2, d];
+  }
+  return best;
+}
+
 /** The way the selected car still has to go, and a marker around the car. */
 export function SelectedRoute() {
   const future = useApp((s) => s.future);
-  const route = useApp((s) => s.details[s.future]?.route);
-  const jammed = useApp((s) => Boolean(s.details[s.future]?.jam));
+  const car = useApp((s) => s.details[s.future]);
+  const jammed = Boolean(car?.jam);
   const selected = useApp((s) => s.selected);
   const camera = useApp((s) => s.camera);
   const ring = useRef<THREE.Mesh>(null);
+  const [wide, setWide] = useState(1); // doubles with the distance, to stay visible
 
-  const geometry = useMemo(() => {
-    if (!route || route.length < 6) return null;
-    const m = new MeshBuilder();
-    const line = new Polyline(route);
-    // Dashed, like a walk drawn on a map.
-    for (let s = 0; s < line.length; s += 11) m.strip(line, s, Math.min(s + 7, line.length), -0.6, 0.6, palette.route, 0.3);
-    return m.build();
-  }, [route]);
+  const route = car && car.id === selected && car.route.length >= 6 ? car.route : null;
+  const geometry = useMemo(() => (route && car ? ribbon(route, car.flow, 0.7 * wide) : null), [route, car, wide]);
   useEffect(() => () => geometry?.dispose(), [geometry]);
   // From above, show the whole way, even behind buildings. In a jam it would cover the cars.
-  const paint = useMemo(() => inFuture(new THREE.MeshBasicMaterial({ color: palette.route, depthTest: camera === "chase" || jammed, ...overlay }), future), [camera, future, jammed]);
-  useEffect(() => () => paint.dispose(), [paint]);
+  const onRoad = camera === "chase" || camera === "driver" || jammed;
+  const [line, mark] = useMemo(
+    () => [
+      inFuture(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, depthTest: onRoad, ...overlay, opacity: 0.85 }), future),
+      inFuture(new THREE.MeshBasicMaterial({ color: palette.route, depthTest: onRoad, ...overlay }), future),
+    ],
+    [onRoad, future],
+  );
+  useEffect(() => () => [line, mark].forEach((m) => m.dispose()), [line, mark]);
 
   useFrame(({ camera }) => {
-    if (!ring.current || selected === null) return;
+    if (selected === null) return;
     const { poses } = playbackOf(future);
-    const k = selected * 4;
-    ring.current.position.set(poses[k] ?? 0, (poses[k + 2] ?? 0) + 0.35, poses[k + 1] ?? 0);
-    ring.current.scale.setScalar(Math.max(1, camera.position.distanceTo(ring.current.position) / 150));
+    const [x = 0, y = 0, h = 0] = poses.subarray(selected * 4, selected * 4 + 3);
+    const away = Math.hypot(camera.position.x - x, camera.position.y - h, camera.position.z - y);
+    ring.current?.position.set(x, h + 0.35, y);
+    ring.current?.scale.setScalar(Math.max(1, away / 150));
+    if (geometry) geometry.setDrawRange(driven(geometry, x, y) * 6, Infinity);
+    setWide(2 ** Math.max(0, Math.round(Math.log2(away / 130))));
   });
 
-  const end = route && route.length >= 6 ? route.slice(-3) : null;
+  const end = route?.slice(-3);
   return (
     <>
-      {geometry && <mesh geometry={geometry} material={paint} />}
+      {geometry && <mesh geometry={geometry} material={line} frustumCulled={false} />}
       {end && (
-        <mesh position={[end[0], 9, end[1]]} rotation={[Math.PI, 0, 0]} material={paint}>
+        <mesh position={[end[0], 9 * wide, end[1]]} scale={wide} rotation={[Math.PI, 0, 0]} material={mark}>
           <coneGeometry args={[2.4, 7, 5]} />
         </mesh>
       )}
-      {selected !== null && camera !== "chase" && (
-        <mesh ref={ring} rotation={[-Math.PI / 2, 0, 0]} material={paint}>
+      {selected !== null && !onRoad && (
+        <mesh ref={ring} rotation={[-Math.PI / 2, 0, 0]} material={mark}>
           <ringGeometry args={[3.6, 4.4, 40]} />
         </mesh>
       )}
@@ -293,10 +350,6 @@ export function StreetPicker({ city }: { city: City }) {
   );
 }
 
-const SLOW = new THREE.Color("#f0203c");
-const BUSY = new THREE.Color("#ffb400");
-const CLEAR = new THREE.Color("#12b76a");
-
 /** Lays a colour over every road. */
 function RoadPaint({ city, material, colorOf }: { city: City; material: THREE.Material; colorOf: (link: number, c: THREE.Color) => void }) {
   const built = useMemo(() => {
@@ -330,12 +383,7 @@ const paintMaterial = () => new THREE.MeshBasicMaterial({ vertexColors: true, ..
 export function TrafficOverlay({ city, future }: { city: City; future: Future }) {
   const flow = useApp((s) => s.stats[future]?.flow);
   const material = useMemo(() => inFuture(paintMaterial(), future), [future]);
-  const colorOf = useCallback((link: number, c: THREE.Color) => {
-    const f = (flow?.[link] ?? 100) / 100;
-    if (f < 0) c.set(palette.street);
-    else if (f < 0.5) c.lerpColors(SLOW, BUSY, Math.max(0, (f - 0.2) / 0.3));
-    else c.lerpColors(BUSY, CLEAR, Math.min(1, (f - 0.5) / 0.4));
-  }, [flow]);
+  const colorOf = useCallback((link: number, c: THREE.Color) => void flowColor(flow?.[link] ?? 100, c, CLEAR), [flow]);
   return <RoadPaint city={city} material={material} colorOf={colorOf} />;
 }
 

@@ -7,6 +7,7 @@ import { useApp, type CameraMode } from "../store";
 const CAMERAS: [CameraMode, string][] = [
   ["free", "Free"],
   ["chase", "Chase"],
+  ["driver", "Driver"],
   ["top", "Above"],
 ];
 

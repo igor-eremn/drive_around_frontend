@@ -86,6 +86,8 @@ export type CarDetail = {
   seconds: number;
   waited: number;
   route: number[];
+  /** By point of the route: percent of the free speed there. */
+  flow: number[];
   jam: Jam | null;
 };
 
@@ -152,12 +154,12 @@ export function decodeFrame(buffer: ArrayBuffer): Frame {
   const poses = new Float32Array(cars * 4);
   const flags = new Uint8Array(cars);
   let at = HEADER + junctions;
-  for (let i = 0; i < cars; i++, at += 8) {
-    poses[i * 4] = view.getInt16(at, true) / 25;
-    poses[i * 4 + 1] = view.getInt16(at + 2, true) / 25;
-    poses[i * 4 + 2] = view.getUint8(at + 4) / 20;
-    poses[i * 4 + 3] = (view.getUint16(at + 5, true) / 65536) * Math.PI * 2;
-    flags[i] = view.getUint8(at + 7);
+  for (let i = 0; i < cars; i++, at += 13) {
+    poses[i * 4] = view.getFloat32(at, true);
+    poses[i * 4 + 1] = view.getFloat32(at + 4, true);
+    poses[i * 4 + 2] = view.getUint16(at + 8, true) / 1000;
+    poses[i * 4 + 3] = (view.getUint16(at + 10, true) / 65536) * Math.PI * 2;
+    flags[i] = view.getUint8(at + 12);
   }
   return { future: view.getUint8(8) as Future, step: view.getUint32(0, true), lights: new Uint8Array(buffer, HEADER, junctions), poses, flags };
 }
