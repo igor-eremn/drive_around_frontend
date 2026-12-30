@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { selectCar, send } from "../net/connection";
 import type { City } from "../city/types";
-import type { Split, Stats } from "../net/protocol";
+import type { Crash, Split, Stats } from "../net/protocol";
 import { useApp } from "../store";
 import { gains, sideNames, tooEarly, verdict } from "./compare";
 import { finalTest } from "./finalTest";
@@ -100,6 +100,15 @@ function StreetGains({ split, city, stats }: { split: Split; city: City; stats: 
   );
 }
 
+/** Where the crashes are, and whether help is coming. */
+function Crashes({ list }: { list: Crash[] }) {
+  return list.slice(0, 3).map((c) => (
+    <button key={c.car} type="button" className="worst" onClick={() => selectCar(c.arrived || c.helper < 0 ? c.car : c.helper, 0)}>
+      Crash on {c.street}: {c.arrived ? "help is there" : c.helper < 0 ? "nobody free to help yet" : "help is on its way"}
+    </button>
+  ));
+}
+
 /** Live numbers and the settings that shape the traffic. */
 export function CityPlate() {
   const [stats, changed] = useApp((s) => s.stats);
@@ -178,6 +187,7 @@ export function CityPlate() {
           </button>
         )
       )}
+      <Crashes list={stats.crashes} />
       <button type="button" className="disclosure" aria-expanded={open} onClick={() => setOpen(!open)}>
         Traffic settings
       </button>
@@ -218,6 +228,19 @@ export function CityPlate() {
               step={10}
               value={server.navigation}
               onChange={(e) => send("navigation", e.target.valueAsNumber)}
+            />
+          </label>
+          <label>
+            <span>
+              Crashes per hour <b>{server.crashes}</b>
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={60}
+              step={4}
+              value={server.crashes}
+              onChange={(e) => send("crashes", e.target.valueAsNumber)}
             />
           </label>
         </div>

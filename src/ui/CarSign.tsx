@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { selectCar } from "../net/connection";
+import { selectCar, send } from "../net/connection";
 import type { Jam } from "../net/protocol";
 import { carShapes } from "../scene/carGeometry";
 import { useApp, type CameraMode } from "../store";
@@ -61,6 +61,7 @@ const WHY: Record<Jam["why"], string> = {
   full: "has no room on the street ahead",
   lane: "needs a gap in another lane",
   parking: "is pulling in to park",
+  crash: "is at a crash",
   loop: "waits in a circle of cars that block each other",
   moving: "is moving again, so the queue is clearing",
 };
@@ -132,13 +133,20 @@ export function CarSign() {
                 </p>
               </>
             )}
-            {car.jam && <JamStory jam={car.jam} id={car.id} />}
+            {car.crashed && <p className="jam">It crashed. The lane is blocked until help has been there.</p>}
+            {car.siren && <p className="jam">On its way to a crash. The lights turn green for it.</p>}
+            {car.jam && !car.crashed && !car.siren && <JamStory jam={car.jam} id={car.id} />}
             {twin && !car.parked && (
               <p className="twin">
                 In the other future: {twin.parked ? "parked" : `on ${twin.street}, ${duration(twin.seconds)} to go`}
               </p>
             )}
           </>
+        )}
+        {car && !car.parked && !car.crashed && !car.siren && (
+          <button type="button" className="disclosure" onClick={() => send("crash", selected)}>
+            Make it crash
+          </button>
         )}
         <div className="cameras" role="group" aria-label="Camera">
           {CAMERAS.map(([mode, label]) => (

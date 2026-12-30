@@ -7,13 +7,14 @@ import { Flag } from "../net/protocol";
 import { inFuture, modelMaterial } from "./model";
 import { useApp } from "../store";
 import type { Future } from "../net/protocol";
-import { buildCar, carShapes, MOTORBIKE } from "./carGeometry";
+import { BEACONS, buildCar, carShapes, MOTORBIKE } from "./carGeometry";
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const TAIL_OFF = new THREE.Color("#7a1712");
 const GROUND = new THREE.Color("#1e2024");
 const JAM = new THREE.Color("#ff1f3d");
 const TAIL_ON = new THREE.Color("#ff2414");
+const SKEW = 0.3; // radians a wreck stands across its lane
 
 /** Draws every car with one instanced mesh per body, plus lamps and shadows. */
 class CarMeshes {
@@ -22,6 +23,8 @@ class CarMeshes {
   private readonly tails: THREE.InstancedMesh;
   private readonly blinkers: THREE.InstancedMesh;
   private readonly shadows: THREE.InstancedMesh;
+  private readonly beacons: THREE.InstancedMesh; // two per ambulance and police car
+  private readonly rescuers: number[];
   private readonly kinds: number[];
   private readonly slot: number[] = []; // index within its kind's mesh
   private readonly glow: Float32Array; // by car: 0 is a shadow, 1 the red of a jam
@@ -61,6 +64,13 @@ class CarMeshes {
       kinds.length,
     );
 
+    this.rescuers = kinds.flatMap((kind, id) => (BEACONS[kind] ? [id] : []));
+    this.beacons = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.34, 0.22, 0.62),
+      inFuture(new THREE.MeshBasicMaterial({ color: "#2f6bff", toneMapped: false }), future),
+      this.rescuers.length * 2,
+    );
+
     const shade = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     this.shadows = new THREE.InstancedMesh(
       shade,
@@ -69,7 +79,7 @@ class CarMeshes {
     );
     kinds.forEach((_, id) => this.shadows.setColorAt(id, GROUND));
 
-    for (const mesh of [...this.bodies, this.shadows, this.tails, this.blinkers]) {
+    for (const mesh of [...this.bodies, this.shadows, this.tails, this.blinkers, this.beacons]) {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
       mesh.receiveShadow = this.bodies.includes(mesh);
@@ -91,7 +101,9 @@ class CarMeshes {
     for (let id = 0; id < count; id++) {
       const k = id * 4;
       const { length, width } = carShapes[this.kinds[id]];
-      this.matrix.makeRotationFromEuler(this.euler.set(0, -poses[k + 3], 0)).setPosition(poses[k], poses[k + 2] + 0.02, poses[k + 1]);
+      const wreck = flags[id] & Flag.crashed;
+      const skew = wreck ? (id % 2 ? SKEW : -SKEW) : 0;
+      this.matrix.makeRotationFromEuler(this.euler.set(0, -poses[k + 3] + skew, 0)).setPosition(poses[k], poses[k + 2] + 0.02, poses[k + 1]);
       this.bodies[this.kinds[id]].setMatrixAt(this.slot[id], this.matrix);
 
       const bike = this.kinds[id] === MOTORBIKE; // one tail light, and indicators on stalks
@@ -104,24 +116,37 @@ class CarMeshes {
         if (bike) this.offset.makeScale(0.12, 0.6, 0.5).setPosition(-0.85, 0.75, side * 0.2);
         else this.offset.makeScale(length + 0.06, 1, 1).setPosition(0, 0.66, side * (width / 2 - 0.13));
         this.blinkers.setMatrixAt(id, this.part.multiplyMatrices(this.matrix, this.offset));
+      } else if (wreck && blinkOn) {
+        this.offset.makeScale(length + 0.06, 1, width * 4).setPosition(0, 0.66, 0); // hazard lights
+        this.blinkers.setMatrixAt(id, this.part.multiplyMatrices(this.matrix, this.offset));
       } else {
         this.blinkers.setMatrixAt(id, HIDDEN);
       }
 
       // Queues glow, and fade slowly, so stop-and-go traffic doesn't flicker.
-      const jammed = flags[id] & Flag.jammed ? 1 : 0;
+      const jammed = flags[id] & (Flag.jammed | Flag.crashed) ? 1 : 0;
       this.glow[id] += (jammed - this.glow[id]) * Math.min(1, delta * (jammed ? 3 : 0.8));
       const glow = this.glow[id];
       this.shadows.setColorAt(id, this.shade.lerpColors(GROUND, JAM, Math.min(1, glow * 1.5)));
       this.offset.makeScale(length + 1.1 + glow * 4, 1, width + 1.1 + glow * 3).setPosition(0, 0.03, 0);
       this.shadows.setMatrixAt(id, this.part.multiplyMatrices(this.matrix, this.offset));
     }
-    for (const mesh of [...this.bodies, this.tails, this.blinkers, this.shadows]) mesh.instanceMatrix.needsUpdate = true;
+    this.rescuers.forEach((id, i) => {
+      const k = id * 4;
+      const on = id < count && flags[id] & Flag.siren;
+      this.matrix.makeRotationY(-poses[k + 3]).setPosition(poses[k], poses[k + 2] + BEACONS[this.kinds[id]], poses[k + 1]);
+      for (const side of [0, 1]) {
+        const lit = on && Math.floor(time * 6) % 2 === side;
+        this.offset.makeTranslation(0.4, 0.1, side ? 0.4 : -0.4);
+        this.beacons.setMatrixAt(i * 2 + side, lit ? this.part.multiplyMatrices(this.matrix, this.offset) : HIDDEN);
+      }
+    });
+    for (const mesh of [...this.bodies, this.tails, this.blinkers, this.shadows, this.beacons]) mesh.instanceMatrix.needsUpdate = true;
     for (const mesh of [this.tails, this.shadows]) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 
   dispose() {
-    for (const mesh of [...this.bodies, this.tails, this.blinkers, this.shadows]) {
+    for (const mesh of [...this.bodies, this.tails, this.blinkers, this.shadows, this.beacons]) {
       mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();
       mesh.dispose();

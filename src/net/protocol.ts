@@ -7,6 +7,8 @@ export type ServerState = {
   navigation: number;
   /** A trained network runs the lights, not the timer. */
   learned: boolean;
+  /** Per hour of city time, except during a comparison. */
+  crashes: number;
   cars: number;
   maxCars: number;
   /** What sets the second future apart, or null while there is only one. */
@@ -30,7 +32,7 @@ export type Future = 0 | 1;
 export type Jam = {
   /** Car ids, from the selected car to the one the queue starts with. */
   chain: number[];
-  why: "light" | "crossing" | "yield" | "full" | "lane" | "parking" | "loop" | "moving";
+  why: "light" | "crossing" | "yield" | "full" | "lane" | "parking" | "crash" | "loop" | "moving";
   street: string;
   /** Cars standing still because of the first one. */
   held: number;
@@ -49,6 +51,19 @@ export type Closure = {
   ends: number;
   /** Cars that still have to leave. */
   inside: number;
+};
+
+export type Crash = {
+  /** The car in front. */
+  car: number;
+  street: string;
+  x: number;
+  y: number;
+  z: number;
+  /** The ambulance or police car on its way, or -1 while none is free. */
+  helper: number;
+  arrived: boolean;
+  seconds: number;
 };
 
 /** What the next closure will be like. */
@@ -71,6 +86,7 @@ export type Stats = {
   closures: Closure[];
   /** Jams of ten cars or more. */
   bigJams: number;
+  crashes: Crash[];
 };
 
 export type CarDetail = {
@@ -89,6 +105,11 @@ export type CarDetail = {
   /** By point of the route: percent of the free speed there. */
   flow: number[];
   jam: Jam | null;
+  crashed: boolean;
+  /** On its way to a crash, or there. */
+  siren: boolean;
+  /** Trips so far. The same number in the other future means the same trip. */
+  finished: number;
 };
 
 /** What a light sees on the streets that get green together. */
@@ -114,7 +135,7 @@ export type Junction = {
   /** What it wants now, or while it changes, why it did. */
   decision: {
     switch: boolean;
-    why: "new" | "limit" | "clock" | "near" | "soon" | "network" | "";
+    why: "new" | "siren" | "limit" | "clock" | "near" | "soon" | "network" | "";
     /** Of staying and of changing, if the network decides. */
     costs: [number, number];
     /** Seconds until the timer changes it. */
@@ -130,9 +151,9 @@ export type ServerMessage =
   | { type: "junction"; data: { future: Future; about: Junction } }
   | { type: "notice"; data: string };
 
-export type Command = "watch" | "watchLight" | "speed" | "paused" | "navigation" | "cars" | "restart" | "close" | "reopen" | "splitClose" | "splitLights" | "lights" | "keep";
+export type Command = "watch" | "watchLight" | "speed" | "paused" | "navigation" | "cars" | "restart" | "close" | "reopen" | "splitClose" | "splitLights" | "lights" | "keep" | "crash" | "crashes";
 
-export const Flag = { parked: 1, braking: 2, left: 4, right: 8, waiting: 16, jammed: 32 } as const;
+export const Flag = { parked: 1, braking: 2, left: 4, right: 8, waiting: 16, jammed: 32, crashed: 64, siren: 128 } as const;
 
 /** Everything that moves at one simulation step. */
 export type Frame = {

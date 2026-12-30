@@ -23,8 +23,12 @@ export const carShapes: CarShape[] = [
   { name: "Taxi", length: 4.5, width: 1.85, paint: [paint.yellow] },
   { name: "Motorbike", length: 2.2, width: 0.75, paint: [paint.orange, paint.blue, paint.black, paint.teal] },
   { name: "Bus", length: 11, width: 2.55, paint: [paint.orange] },
+  { name: "Ambulance", length: 5.8, width: 2.1, paint: ["#f7f6f2"] },
+  { name: "Police car", length: 4.6, width: 1.88, paint: ["#f7f6f2"] },
 ];
 export const MOTORBIKE = 8;
+/** Height of the flashing lights, by kind. */
+export const BEACONS: Record<number, number> = { 10: 2.5, 11: 1.5 };
 
 const PAINT = "#ffffff";
 const GLASS = materials.graphite;
@@ -86,10 +90,15 @@ export function buildCar(kind: number) {
   switch (carShapes[kind].name) {
     case "Sedan":
     case "Taxi":
+    case "Police car":
       wheels(0.33, back + 0.85, front - 0.82);
       body(back, front, 0.24, 0.86);
       cabin(back + 0.55, front - 1.05, 0.75, 0.5, 0.86, 1.42);
       face(0.56, front - 1.45, 0.88);
+      if (carShapes[kind].name === "Police car") {
+        for (const side of [-1, 1]) m.box(0, side * (w / 2 - 0.03), 2.6, 0.06, 0, 0.5, 0.78, "#1b53d9");
+        m.box(front - 0.7, 0, 0.9, w - 0.5, 0, 0.8, 0.87, "#1b53d9");
+      }
       if (carShapes[kind].name === "Taxi") {
         m.box(-0.2, 0, 0.3, 0.8, 0, 1.42, 1.62, "#fffbe8");
         for (let i = 0; i < 8; i++) {
@@ -134,6 +143,18 @@ export function buildCar(kind: number) {
       cabin(front - 2.2, front - 0.5, 0.75, 0, 1.1, 1.95);
       tapered(m, { x0: back + 0.02, x1: front - 1.8, w: w - 0.1, h: 1.05 }, { x0: back + 0.1, x1: front - 1.85, w: w - 0.24, h: 2.12 }, PAINT, PAINT);
       face(0.62, front - 1, 1.15);
+      break;
+    case "Ambulance":
+      wheels(0.38, back + 1.1, front - 0.95);
+      body(back, front, 0.3, 1.1);
+      cabin(front - 2, front - 0.45, 0.7, 0, 1.1, 1.95);
+      m.box(back + 1.95, 0, 3.8, w, 0, 0.95, 2.5, PAINT);
+      for (const side of [-1, 1]) {
+        m.box(back + 1.95, side * (w / 2 + 0.01), 3.8, 0.04, 0, 1.15, 1.42, "#f26a1b"); // stripe
+        m.box(back + 1.9, side * (w / 2 + 0.02), 0.22, 0.05, 0, 1.55, 2.25, "#1b53d9"); // cross
+        m.box(back + 1.9, side * (w / 2 + 0.02), 0.7, 0.05, 0, 1.79, 2.01, "#1b53d9");
+      }
+      face(0.62, front - 0.95, 1.15);
       break;
     case "Truck":
       wheels(0.46, back + 1.3, front - 1.05);

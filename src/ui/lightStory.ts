@@ -12,6 +12,7 @@ export function lightStory({ phase, green, crowds, decision }: Junction): { does
   const less = Math.round(100 * (1 - low / high));
   const because = {
     new: "Every green lasts at least 5 seconds.",
+    siren: change ? `An ambulance or police car is coming on ${there}.` : `An ambulance or police car is coming, so ${here} keeps its green.`,
     limit: `${here} has had green for a minute and someone waits on ${there}, so it must change.`,
     clock: change ? "The timer says it is time, whatever the traffic." : `The timer changes it in ${Math.max(1, Math.round(left))} s, whatever the traffic.`,
     near: `Only ${chosen} has cars near that want to cross.`,

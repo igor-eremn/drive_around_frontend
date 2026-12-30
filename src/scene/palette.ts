@@ -35,6 +35,7 @@ export const palette = {
   plan: "#5d6064",
   route: "#1b53d9",
   thread: "#f0203c",
+  rescue: "#f26a1b",
 };
 
 /** Wall and roof by building style: all plaster, cast in slightly different batches. */
