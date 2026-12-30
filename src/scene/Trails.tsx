@@ -65,28 +65,29 @@ attribute float car;
 attribute float heat; // 0 drives, 1 stands, 2 stands in a big jam, -1 is parked
 uniform sampler2D uNow;
 uniform float uPixel, uRatio;
-varying float vHeat;
+varying float vHeat, vShare;
 void main() {
   vec4 here = texelFetch(uNow, ivec2(int(car), 0), 0);
   vec3 at = vec3(here.x, here.z + 1.2, here.y);
   float away = distance(cameraPosition, at);
-  float metres = heat < 0.5 ? 2.6 : heat < 1.5 ? 5.5 : 9.0;
+  float metres = heat < 0.5 ? 2.6 : heat < 1.5 ? 5.0 : 7.0;
   vHeat = heat;
   gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.0);
   gl_PointSize = heat < 0.0 ? 0.0 : max(metres / (away * uPixel), heat < 0.5 ? 2.2 : 4.2) * uRatio;
-  // Close by, the car's own lamps are enough.
+  // Close by, the car's own lamps are enough. Seen along the street, queues overlap, so each car gives less.
   vHeat = mix(-1.0, vHeat, step(45.0, away));
+  vShare = mix(0.3, 1.0, smoothstep(0.08, 0.45, (cameraPosition.y - at.y) / away));
 }`;
 
 const emberFragment = /* glsl */ `
 uniform float uNight, uShare;
-varying float vHeat;
+varying float vHeat, vShare;
 void main() {
   if (vHeat < 0.0) discard;
   float d = length(gl_PointCoord - 0.5) * 2.0;
   float a = max(0.0, 1.0 - d);
-  vec3 c = vHeat < 0.5 ? vec3(1.0, 0.86, 0.66) * 0.55 : mix(vec3(1.0, 0.07, 0.03), vec3(1.0, 0.13, 0.05) * 1.5, vHeat - 1.0);
-  gl_FragColor = vec4(c * (a * a * 0.9 + smoothstep(0.65, 1.0, a) * 0.8) * uNight * uShare, 1.0);
+  vec3 c = vHeat < 0.5 ? vec3(1.0, 0.86, 0.66) * 0.55 : mix(vec3(1.0, 0.07, 0.03), vec3(1.0, 0.09, 0.04) * 1.15, vHeat - 1.0);
+  gl_FragColor = vec4(c * (a * a * 0.9 + smoothstep(0.65, 1.0, a) * 0.8) * uNight * uShare * vShare, 1.0);
   #include <colorspace_fragment>
 }`;
 
@@ -143,7 +144,7 @@ class Streaks {
 
   update(pixel: number, ratio: number) {
     this.group.visible = model.night.value > 0.01;
-    this.uniforms.uShare.value = useApp.getState().paint ? 0.3 : 1; // the painted streets come first
+    this.uniforms.uShare.value = { gains: 0.06, traffic: 0.3, none: 1 }[useApp.getState().paint ?? "none"]; // painted streets come first
     const { poses, flags, count, time } = this.playback;
     this.lines.geometry.instanceCount = count;
     this.dots.geometry.setDrawRange(0, count);

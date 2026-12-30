@@ -156,7 +156,7 @@ export function CarSign() {
                 <p>On {car.street}</p>
                 {!there && <Arrival key={`${car.id} ${car.finished}`} car={car} />}
                 <p>
-                  {car.speed} km/h, stood still for {duration(car.waited)}
+                  {car.speed} km/h{!car.siren && `, stood still for ${duration(car.waited)}`}
                 </p>
               </>
             )}

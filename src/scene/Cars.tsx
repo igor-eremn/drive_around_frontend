@@ -122,7 +122,7 @@ class CarMeshes {
       this.bodies[this.kinds[id]].setMatrixAt(this.slot[id], this.matrix);
 
       const bike = this.kinds[id] === MOTORBIKE; // one tail light, and indicators on stalks
-      this.offset.makeScale(1, 1, bike ? 0.22 : width).setPosition(-length / 2 + 0.02, 0.72, 0);
+      this.offset.makeScale(1, 1, bike ? 0.22 : width * 0.84).setPosition(-length / 2 + 0.02, 0.72, 0);
       this.tails.setMatrixAt(id, this.part.multiplyMatrices(this.matrix, this.offset));
       this.tails.setColorAt(id, flags[id] & Flag.braking ? TAIL_ON : TAIL_OFF);
 

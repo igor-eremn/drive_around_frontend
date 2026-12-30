@@ -11,28 +11,50 @@ npm run dev
 It needs the [backend](https://github.com/igor-eremn/drive_around_backend) running on port 8080. To
 use another address, set `VITE_BACKEND_WS_URL` (default `ws://localhost:8080/ws`).
 
+![The city at night, with the panels](https://raw.githubusercontent.com/igor-eremn/drive_around/new-look/docs/images/night.jpg)
+
 ## Controls
 
 | Input | Action |
 |---|---|
-| Click a car, type its number, or Surprise me | Follow it, and see what holds it up |
+| Click a car, type its number, or *Surprise me* | Follow it: its way, its arrival time, and what holds it up |
+| Free, Chase, Driver, Above | Choose the camera. In Chase, Driver and Above, drag to look around and scroll to zoom |
+| Make it crash | Wreck the car you follow. Works on a street, not in a junction |
 | Click a junction with traffic lights | See what the light sees, and why it stays or changes |
-| Free, Chase, Above | Choose how the camera follows the car |
-| Longest jam | Jump to the car it starts with |
+| Longest jam, Crash on … | Jump there |
 | Drag, WASD or arrows | Move |
 | Scroll, or R and F | Zoom |
 | Right-drag, or Q and E | Turn |
-| Look straight down, or Flat map | Turn the city into a plan with street names |
+| Flat map, or look straight down | Turn the city into a plan with street names |
+| Night | Switch between the night and the white model by day |
 | Pause, 1× to 8× | Stop time, or speed it up |
-| *Red glow under cars* | A jam of ten cars or more |
 | Show traffic | Colour streets from green (free) to red (jammed) |
-| Traffic settings | Number of cars, restart, and how many drivers avoid jams |
+| Traffic settings | Number of cars, how many drivers avoid jams, and crashes per hour |
 | Streets | Close streets, now or on a schedule, and reopen them |
 | Smart lights | Switch every traffic light between the timer and the trained network |
-| Compare | Split the city in two: smart lights and the timer, or a street open and closed |
-| Which streets gained? | In a comparison: green streets have fewer cars standing, red ones more, grey ones no clear difference |
-| Drag the red line | See more of either future |
+| Compare | Two cities side by side: smart lights and the timer, before and after training, or a street open and closed |
+| Which streets gained? | In a comparison: green streets have fewer cars standing, red ones more |
 | Esc | Stop following, close the traffic light card, or cancel closing a street |
+
+## From a message to the picture
+
+```mermaid
+flowchart LR
+  ws["WebSocket"] -- "binary: every car" --> playback["net/playback<br/>curves between frames"]
+  ws -- "JSON: numbers" --> store["store<br/>zustand"]
+  playback --> cars["Cars<br/>bodies, lamps, beams"]
+  playback --> trails["Trails<br/>the last 9 seconds of every car"]
+  store --> ui["ui<br/>cards and charts"]
+  cars --> side["Side<br/>what belongs to one city"]
+  trails --> side
+  side --> views["Views<br/>draws one city, or two halves"]
+  model["model.ts<br/>streets and buildings, day or night"] --> views
+```
+
+- **Two cities:** the streets and buildings exist once. Cars, lights and routes live in a `Side`, one per city. `Views` draws the
+  left half with one side visible and the right half with the other, from the same camera. A followed car is followed in both, wherever it is.
+- **Light trails:** a texture remembers where every car was, 30 points over 9 seconds. The graphics card builds all 2,000 ribbons from it in one draw call.
+- **Night:** `glowMap` paints every street lamp's light on the ground once, from above. The shader in `model.ts` adds moonlight, windows and reflections in the water.
 
 ## Structure
 
@@ -40,8 +62,8 @@ use another address, set `VITE_BACKEND_WS_URL` (default `ws://localhost:8080/ws`
 |---|---|
 | `src/net/` | Connection, message decoding, and smooth playback between server frames |
 | `src/city/` | Types for the city, and paths sampled by distance |
-| `src/scene/` | Everything in 3D. `*Geometry.ts` files build meshes; `.tsx` files show them. `model.ts` is the look of the model, `Life.tsx` moves the pedestrians and boats |
-| `src/ui/` | Panels |
+| `src/scene/` | Everything in 3D. `*Geometry.ts` files build meshes; `.tsx` files show them. `model.ts` is the look by day and night, `Trails.tsx` the streaks, `Side.tsx` the two cities, `CameraRig.tsx` the cameras |
+| `src/ui/` | Cards and charts. `history.ts` remembers the numbers for them, `compare.ts` words the results |
 | `src/store.ts` | Shared state. Car positions stay out of it: they change every frame |
 
 ## Checks
