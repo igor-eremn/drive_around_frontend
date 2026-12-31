@@ -110,6 +110,8 @@ export type CarDetail = {
   crashed: boolean;
   /** On its way to a crash, or there. */
   siren: boolean;
+  /** It makes room for a siren. */
+  aside: boolean;
   /** Trips so far. The same number in the other future means the same trip. */
   finished: number;
 };

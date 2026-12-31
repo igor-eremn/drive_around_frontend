@@ -161,7 +161,8 @@ export function CarSign() {
               </>
             )}
             {car.crashed && <p className="jam">It crashed. The lane is blocked until help has been there.</p>}
-            {car.siren && <p className="jam">{there ? "At the crash, clearing the lane." : "On its way to a crash. The lights turn green for it."}</p>}
+            {car.siren && <p className="jam">{there ? "At the crash, clearing the lane." : "On its way to a crash. The lights turn green for it, and others move aside."}</p>}
+            {car.aside && <p>Moves aside, because an ambulance or police car is coming.</p>}
             {car.jam && !car.crashed && !car.siren && <JamStory jam={car.jam} id={car.id} />}
             {twin && !car.parked && <p className="twin">{twinStory(car, twin)}</p>}
           </>

@@ -16,6 +16,19 @@ export class MeshBuilder {
   private index: number[] = [];
   private rgb = new Map<string, THREE.Color>();
   private mark: [number, number] = [-1, -1];
+  private readonly exact: boolean;
+
+  /** `exact` keeps every colour, instead of taking the closest material. */
+  constructor(exact = false) {
+    this.exact = exact;
+  }
+
+  /** Everything built inside reflects lamps and sky: 0 is matte, 1 is glass. */
+  glossy(shine: number, build: () => void) {
+    this.mark = [-1, shine];
+    build();
+    this.mark = [-1, -1];
+  }
 
   /** Everything built inside shines at night, or is water. */
   marked(mark: "water" | number, build: () => void) {
@@ -27,7 +40,7 @@ export class MeshBuilder {
   private vertex(p: P3, n: P3, color: string, u: number, v: number) {
     if (u < 0) [u, v] = this.mark;
     let c = this.rgb.get(color);
-    if (!c) this.rgb.set(color, (c = new THREE.Color(toMaterial(color))));
+    if (!c) this.rgb.set(color, (c = new THREE.Color(this.exact ? color : toMaterial(color))));
     this.position.push(...p);
     this.normal.push(...n);
     this.color.push(c.r, c.g, c.b);

@@ -7,7 +7,7 @@ import { Flag } from "../net/protocol";
 import { model, modelMaterial } from "./model";
 import { useApp } from "../store";
 import type { Future } from "../net/protocol";
-import { BEACONS, buildCar, carShapes, MOTORBIKE } from "./carGeometry";
+import { BEACONS, buildCar, carShapes, MOTORBIKE, tailLights } from "./carGeometry";
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const TAIL_OFF = new THREE.Color("#7a1712");
@@ -15,18 +15,23 @@ const GROUND = new THREE.Color("#1e2024");
 const JAM = new THREE.Color("#ff1f3d");
 const TAIL_ON = new THREE.Color("#ff2414");
 const HOT = new THREE.Color("#ff1a0a");
+const CLOSE = 100; // metres from the camera within which cars have every detail
+const MOST_CLOSE = 64; // of each kind
 const SKEW = 0.3; // radians a wreck stands across its lane
 
 /** Draws every car with one instanced mesh per body, plus lamps and shadows. */
 class CarMeshes {
   readonly group = new THREE.Group();
   private readonly bodies: THREE.InstancedMesh[];
+  private readonly close: THREE.InstancedMesh[]; // the same bodies in full detail, for cars near the camera
+  private readonly paints: THREE.Color[]; // by car
   private readonly tails: THREE.InstancedMesh;
   private readonly blinkers: THREE.InstancedMesh;
   private readonly shadows: THREE.InstancedMesh;
   private readonly beams: THREE.InstancedMesh; // headlights on the road, at night
   private readonly embers: THREE.InstancedMesh; // red light around cars that brake or stand, at night
   private readonly beacons: THREE.InstancedMesh; // two per ambulance and police car
+  private readonly flashes: THREE.InstancedMesh; // their light on the street
   private readonly rescuers: number[];
   private readonly kinds: number[];
   private readonly slot: number[] = []; // index within its kind's mesh
@@ -48,13 +53,15 @@ class CarMeshes {
     for (const kind of kinds) this.slot.push(used[kind]++);
 
     const paint = modelMaterial({ painted: true, vivid: true });
-    this.bodies = carShapes.map((_, kind) => new THREE.InstancedMesh(buildCar(kind), paint, used[kind]));
-    const color = new THREE.Color();
-    kinds.forEach((kind, id) => this.bodies[kind].setColorAt(this.slot[id], color.set(paintFor(kind, this.slot[id]))));
+    this.bodies = carShapes.map((_, kind) => new THREE.InstancedMesh(buildCar(kind, false), paint, used[kind]));
+    this.close = carShapes.map((_, kind) => new THREE.InstancedMesh(buildCar(kind, true), paint, Math.min(MOST_CLOSE, used[kind])));
+    this.paints = kinds.map((kind, id) => new THREE.Color(paintFor(kind, this.slot[id])));
+    kinds.forEach((kind, id) => this.bodies[kind].setColorAt(this.slot[id], this.paints[id]));
+    this.close.forEach((mesh) => mesh.count && mesh.setColorAt(0, GROUND)); // makes room for colours
 
     // Unit-width pair of lamps, stretched to each car.
     const lamps = new THREE.BufferGeometry();
-    const pair = [-1, 1].map((side) => new THREE.BoxGeometry(0.06, 0.16, 0.26).translate(0, 0, side * 0.36).toNonIndexed());
+    const pair = [-1, 1].map((side) => new THREE.BoxGeometry(0.06, 0.13, 0.26).translate(0, 0, side).toNonIndexed());
     for (const name of ["position", "normal"]) {
       const joined = pair.flatMap((g) => Array.from(g.getAttribute(name).array));
       lamps.setAttribute(name, new THREE.Float32BufferAttribute(joined, 3));
@@ -69,7 +76,7 @@ class CarMeshes {
 
     this.rescuers = kinds.flatMap((kind, id) => (BEACONS[kind] ? [id] : []));
     this.beacons = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.34, 0.22, 0.62),
+      new THREE.BoxGeometry(0.24, 0.14, 0.44),
       new THREE.MeshBasicMaterial({ color: "#2f6bff", toneMapped: false }),
       this.rescuers.length * 2,
     );
@@ -86,17 +93,22 @@ class CarMeshes {
     this.beams = new THREE.InstancedMesh(shade, new THREE.MeshBasicMaterial({ map: beam(), color: "#ffe2b0", ...light }), kinds.length);
     this.embers = new THREE.InstancedMesh(shade, new THREE.MeshBasicMaterial({ map: halo(), ...light }), kinds.length);
     kinds.forEach((_, id) => this.embers.setColorAt(id, HOT));
+    this.flashes = new THREE.InstancedMesh(shade, new THREE.MeshBasicMaterial({ map: halo(), color: "#17357f", ...light }), this.rescuers.length);
 
-    for (const mesh of [...this.bodies, ...this.others()]) {
+    for (const mesh of this.all()) {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
-      mesh.receiveShadow = this.bodies.includes(mesh);
+      mesh.receiveShadow = this.bodies.includes(mesh) || this.close.includes(mesh);
       this.group.add(mesh);
     }
   }
 
   private others() {
-    return [this.shadows, this.embers, this.beams, this.tails, this.blinkers, this.beacons];
+    return [this.shadows, this.embers, this.beams, this.flashes, this.tails, this.blinkers, this.beacons];
+  }
+
+  private all() {
+    return [...this.bodies, ...this.close, ...this.others()];
   }
 
   /** Draws only the first cars. Slots are handed out in car order, so this is a count per mesh. */
@@ -106,30 +118,38 @@ class CarMeshes {
     for (const mesh of [this.tails, this.blinkers, this.shadows, this.beams, this.embers]) mesh.count = count;
   }
 
-  update(time: number, delta: number) {
+  update(time: number, delta: number, eye: THREE.Vector3) {
     const { poses, flags, count } = this.playback;
     const blinkOn = time % 0.8 < 0.45;
     const night = model.night.value;
     this.beams.visible = this.embers.visible = night > 0.01;
     (this.beams.material as THREE.MeshBasicMaterial).opacity = night * 0.5;
     if (count !== this.drawn) this.show(count);
+    for (const mesh of this.close) mesh.count = 0;
     for (let id = 0; id < count; id++) {
       const k = id * 4;
       const { length, width } = carShapes[this.kinds[id]];
       const wreck = flags[id] & Flag.crashed;
       const skew = wreck ? (id % 2 ? SKEW : -SKEW) : 0;
       this.matrix.makeRotationFromEuler(this.euler.set(0, -poses[k + 3] + skew, 0)).setPosition(poses[k], poses[k + 2] + 0.02, poses[k + 1]);
-      this.bodies[this.kinds[id]].setMatrixAt(this.slot[id], this.matrix);
+      const kind = this.kinds[id];
+      const close = this.close[kind];
+      const near = Math.hypot(poses[k] - eye.x, poses[k + 2] - eye.y, poses[k + 1] - eye.z) < CLOSE && close.count < close.instanceMatrix.count;
+      this.bodies[kind].setMatrixAt(this.slot[id], near ? HIDDEN : this.matrix);
+      if (near) {
+        close.setMatrixAt(close.count, this.matrix);
+        close.setColorAt(close.count++, this.paints[id]);
+      }
 
-      const bike = this.kinds[id] === MOTORBIKE; // one tail light, and indicators on stalks
-      this.offset.makeScale(1, 1, bike ? 0.22 : width * 0.84).setPosition(-length / 2 + 0.02, 0.72, 0);
+      const bike = kind === MOTORBIKE; // one tail light, and indicators on stalks
+      this.offset.makeScale(1, 1, bike ? 0.1 : tailLights[kind].out).setPosition(bike ? -1 : -length / 2 + 0.01, tailLights[kind].height, 0);
       this.tails.setMatrixAt(id, this.part.multiplyMatrices(this.matrix, this.offset));
       this.tails.setColorAt(id, flags[id] & Flag.braking ? TAIL_ON : TAIL_OFF);
 
       const side = flags[id] & Flag.left ? -1 : flags[id] & Flag.right ? 1 : 0;
       if (side !== 0 && blinkOn) {
         if (bike) this.offset.makeScale(0.12, 0.6, 0.5).setPosition(-0.85, 0.75, side * 0.2);
-        else this.offset.makeScale(length + 0.06, 1, 1).setPosition(0, 0.66, side * (width / 2 - 0.13));
+        else this.offset.makeScale(length + 0.06, 1, 1).setPosition(0, 0.66, side * (tailLights[kind].out + 0.05));
         this.blinkers.setMatrixAt(id, this.part.multiplyMatrices(this.matrix, this.offset));
       } else if (wreck && blinkOn) {
         this.offset.makeScale(length + 0.06, 1, width * 4).setPosition(0, 0.66, 0); // hazard lights
@@ -158,19 +178,23 @@ class CarMeshes {
     this.rescuers.forEach((id, i) => {
       const k = id * 4;
       const on = id < count && flags[id] & Flag.siren;
-      if (on) this.matrix.makeRotationY(-poses[k + 3]).setPosition(poses[k], poses[k + 2] + BEACONS[this.kinds[id]], poses[k + 1]);
+      const { x, height, apart } = BEACONS[this.kinds[id]];
+      if (on) this.matrix.makeRotationY(-poses[k + 3]).setPosition(poses[k], poses[k + 2], poses[k + 1]);
+      const left = Math.floor(time * 6) % 2 === 0;
+      this.offset.makeScale(26, 1, 26).setPosition(x, 0.07, left ? -3 : 3);
+      this.flashes.setMatrixAt(i, on && night > 0.01 ? this.part.multiplyMatrices(this.matrix, this.offset) : HIDDEN);
       for (const side of [0, 1]) {
-        const lit = on && Math.floor(time * 6) % 2 === side;
-        this.offset.makeTranslation(0.4, 0.1, side ? 0.4 : -0.4);
+        const lit = on && left === (side === 0);
+        this.offset.makeTranslation(x, height, side ? apart : -apart);
         this.beacons.setMatrixAt(i * 2 + side, lit ? this.part.multiplyMatrices(this.matrix, this.offset) : HIDDEN);
       }
     });
-    for (const mesh of [...this.bodies, ...this.others()]) mesh.instanceMatrix.needsUpdate = true;
-    for (const mesh of [this.tails, this.shadows, this.embers]) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    for (const mesh of this.all()) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of [...this.close, this.tails, this.shadows, this.embers]) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 
   dispose() {
-    for (const mesh of [...this.bodies, ...this.others()]) {
+    for (const mesh of this.all()) {
       mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();
       mesh.dispose();
@@ -236,9 +260,9 @@ function softSquare() {
 export default function Cars({ city, future }: { city: City; future: Future }) {
   const cars = useMemo(() => new CarMeshes(city.kinds, future), [city, future]);
   useEffect(() => () => cars.dispose(), [cars]);
-  useFrame(({ clock }, delta) => {
+  useFrame(({ clock, camera }, delta) => {
     cars.playback.advance(Math.min(delta, 0.25), useApp.getState().server?.speed ?? 1);
-    cars.update(clock.elapsedTime, delta);
+    cars.update(clock.elapsedTime, delta, camera.position);
   }, -2); // before the camera, which follows a car
   return <primitive object={cars.group} />;
 }

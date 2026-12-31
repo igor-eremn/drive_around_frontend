@@ -83,6 +83,18 @@ float worn(vec2 p) {
 
 vec3 lampsAt(vec2 at) { return texture2D(uGlow, at / ${(HALF * 2).toFixed(1)} + 0.5).rgb; }
 
+// What paint and glass reflect: the sky, and at night the street lamps around.
+vec3 mirrored(vec3 at, vec3 facing, float night) {
+  vec3 eye = normalize(at - cameraPosition);
+  vec3 way = reflect(eye, facing);
+  float edge = 0.06 + 0.94 * pow(1.0 - max(dot(-eye, facing), 0.0), 4.0);
+  float up = smoothstep(-0.05, 0.6, way.y);
+  if (night < 0.5) return mix(vec3(0.30, 0.29, 0.28), vec3(0.86, 0.92, 1.0), up) * edge + pow(max(dot(way, vec3(-0.51, 0.76, 0.4)), 0.0), 60.0) * 0.5;
+  vec3 lamps = vec3(0.0);
+  for (int i = 1; i <= 3; i++) lamps += lampsAt(at.xz + way.xz * float(i * i) * 2.2);
+  return (mix(vec3(0.012, 0.012, 0.018), vec3(0.03, 0.05, 0.12), up) + lamps * vec3(1.0, 0.5, 0.2) * 0.55 * smoothstep(-0.2, 0.25, way.y)) * (edge * 1.6 + 0.05);
+}
+
 // Facades carry metres along and up the wall. Below zero they are marks:
 // -2 shines by itself, -3 is water.
 vec3 atNight(vec3 base, vec3 at, vec3 facing, float sky, float storey, float vivid) {
@@ -106,6 +118,7 @@ vec3 atNight(vec3 base, vec3 at, vec3 facing, float sky, float storey, float viv
   c += (base * 0.92 + 0.02 + vivid * 0.045) * lamp * vec3(1.0, 0.47, 0.17) * reaches * (1.0 + vivid * 0.6);
 
   if (vFacade.x < -1.5) return c + base * vFacade.y;
+  if (vivid > 0.5 && vFacade.y > 0.0) c += mirrored(at, facing, 1.0) * vFacade.y;
 
   if (vFacade.x >= 0.0) {
     // One pane every 2.6 m on each floor. Every wall has its own evening.
@@ -191,7 +204,8 @@ export function modelMaterial(options: Options = {}, base: THREE.MeshLambertMate
         }`}
         float sky = ${options.nestled ? "openSky(vModelPos, normalize(vModelNormal))" : "1.0"};
         outgoingLight *= mix(0.42, 1.0, sky);
-        ${options.vivid ? "outgoingLight = mix(outgoingLight, diffuseColor.rgb, 0.4);" : ""}
+        ${options.vivid ? `outgoingLight = mix(outgoingLight, diffuseColor.rgb, 0.4);
+        if (vFacade.x > -1.5 && vFacade.y > 0.0) outgoingLight += mirrored(vModelPos, normalize(vModelNormal), 0.0) * vFacade.y;` : ""}
         outgoingLight = mix(flatColor, outgoingLight, vRise);
         if (uNight > 0.0) outgoingLight = mix(outgoingLight, atNight(diffuseColor.rgb, vModelPos, normalize(vModelNormal), sky, ${options.floors ? options.floors.toFixed(2) : "3.2"}, ${options.vivid ? "1.0" : "0.0"}), uNight);
         #include <opaque_fragment>`,
