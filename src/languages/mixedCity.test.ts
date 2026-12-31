@@ -18,7 +18,7 @@ test("all languages decide exactly the same", async () => {
   for (const team of city.teams) city.add(team, 1500);
   const { from, count } = city.teams[0];
   for (let step = 0; step < 1000; step++) {
-    city.step("cars", 1000);
+    city.step("late", 1000);
     if (step % 50) continue;
     const [go, blood, js] = city.teams.map(({ brain }) => {
       brain.think(from, count, city.time);
@@ -44,16 +44,26 @@ test("who decides too late bumps into others", async () => {
     slow.perCar = 0.1;
     for (const end = performance.now() + count * 0.1; performance.now() < end; );
   };
-  for (let step = 0; step < 600; step++) city.step("cars", 2);
+  for (let step = 0; step < 600; step++) city.step("late", 2);
   assert(slow.decided < 100);
   assert(slow.bumps > 50, `only ${slow.bumps} bumps`);
 });
 
-test("with equal time, languages get cars until it is used up", async () => {
+test("in the test everyone gets equally many cars until it is full", async () => {
   const city = await start();
-  for (let step = 0; step < 400; step++) city.step("time", 0.1);
-  const before = city.teams.map((team) => team.count);
-  for (const count of before) assert(count > 500);
-  for (let step = 0; step < 400; step++) city.step("time", 0.03);
-  city.teams.forEach((team, i) => assert(team.count < before[i], "less time must mean fewer cars"));
+  const slow = city.teams[0];
+  const think = slow.brain.think;
+  // Go needs half a millisecond per 100 cars here, so it must stop first.
+  slow.brain.think = (from, count, step) => {
+    think(from, count, step);
+    for (const end = performance.now() + count * 0.005; performance.now() < end; );
+  };
+  for (let step = 0; step < 150; step++) city.step("test", 2);
+  assert(slow.full);
+  const [go, blood, js] = city.teams.map((team) => team.count);
+  assert(go > 200 && go < blood * 0.6, `Go stopped at ${go}, Blood has ${blood}`);
+  assert(Math.abs(blood - js) < 100 || city.teams[1].full || city.teams[2].full, "those still running have equally many");
+  const before = slow.count;
+  for (let step = 0; step < 20; step++) city.step("test", 2);
+  assert.equal(slow.count, before, "a full language gets no more cars");
 });

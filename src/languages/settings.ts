@@ -12,9 +12,12 @@ export const LANGUAGES = [
   { name: "JavaScript", color: "#ffd02e" },
 ];
 
+/** The time every language has per step in the test, in ms. */
+export const LIMIT = 1;
+
 /** speed: times real time, 0 is paused. budget: ms of thinking per step. */
 export type Settings = { mode: Mode; budget: number; speed: number };
 
-/** decides: seconds between two decisions for the same car. */
-export type TeamUpdate = { cars: Float32Array<ArrayBuffer>; count: number; ms: number; decides: number; bumps: number };
+/** ms: thinking time per step. decides: seconds between two decisions for the same car. full: it reached its limit in the test. */
+export type TeamUpdate = { cars: Float32Array<ArrayBuffer>; count: number; ms: number; decides: number; bumps: number; full: boolean };
 export type Update = { teams: TeamUpdate[] } | { error: string };

@@ -165,7 +165,7 @@ export function CityPlate() {
           </label>
         </div>
       )}
-      <a className="disclosure" href="#languages">Which language fills the city?</a>
+      <a className="disclosure" href="#languages">How fast are programming languages?</a>
     </section>
   );
 }

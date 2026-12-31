@@ -42,10 +42,11 @@ use another address, set `VITE_BACKEND_WS_URL` (default `ws://localhost:8080/ws`
 
 | Input | Action |
 |---|---|
-| Same time | Every language may think equally long, and gets cars until that time is used up |
-| Same cars | Every language has 40,000 cars. One that can't finish in time decides late, and its cars bump into others |
-| Time to think | The time for each language per step of 0.1 seconds |
-| Whole city, Street level | Two places to look from |
+| *(at the start)* | The speed test: all languages get equally many cars, more and more, until one needs over 1 ms to decide for all of them |
+| Point at the graph | The time each language needed with that many cars |
+| What if it's too slow? | Every language has 40,000 cars and too little time, so a slow one brakes late and its cars bump |
+| Look closer | Down to the streets, and back |
+| Start again | Repeat the test |
 
 The code is in `src/languages/`. `mixedCity.ts` is the shared city, `brains.ts` connects the languages, `worker.ts` runs it all beside the page, and `night.ts` draws it.
 `drivers/` holds the compiled programs; their source and `web/build.sh`, which updates them, are in

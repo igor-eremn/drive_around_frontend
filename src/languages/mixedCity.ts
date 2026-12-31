@@ -1,13 +1,16 @@
 import { ACC, bloodCity, CAR, LANE, type Brain } from "./brains.ts";
 
 /**
- * time: every language may think equally long per step, and gets cars until that time is used up.
- * cars: every language has equally many cars. One that can't finish in time decides late.
+ * test: all languages get more and more cars, equally many, until one can't decide for all of them in time. That one stops, the others go on.
+ * late: every language has equally many cars. One that can't finish in time decides late.
  */
-export type Mode = "time" | "cars";
+export type Mode = "test" | "late";
+
+/** Steps in a row over the time before a language counts as full: a hiccup of the computer is no limit. */
+const PATIENCE = 40;
 
 /** Cars per junction where a language lives. The same for all, so its area shows how many cars it has. */
-const DENSITY = 14;
+const DENSITY = 18;
 /** Where the languages live, as a share of the city's width. The first one expects the fewest cars. */
 export const HOMES = [[0.75, 0.24], [0.29, 0.29], [0.7, 0.7]];
 const GOLDEN = [0.7548776662, 0.5698402910]; // spreads points evenly
@@ -30,6 +33,10 @@ export type Team = {
   /** Cars it decided for in the last step. */
   decided: number;
   bumps: number;
+  /** Steps in a row that took too long. */
+  over: number;
+  /** It reached its limit in the test and gets no more cars. */
+  full: boolean;
 };
 
 /**
@@ -40,6 +47,8 @@ export type Team = {
 export class MixedCity {
   readonly teams: Team[];
   time = 0;
+  /** Cars that every language should have in the test. */
+  private target = 0;
   private readonly home;
   private readonly picture: number;
   private readonly share: number;
@@ -54,7 +63,7 @@ export class MixedCity {
     this.lanes = width * width * 4;
     this.cars = share * brains.length;
     this.picture = home.room(share * DRAWN * 4);
-    this.teams = brains.map((brain, i) => ({ brain, from: i * share, home: { x: HOMES[i][0] * width, y: HOMES[i][1] * width }, placed: 0, count: 0, ms: 0, perCar: 0, next: 0, decided: 0, bumps: 0 }));
+    this.teams = brains.map((brain, i) => ({ brain, from: i * share, home: { x: HOMES[i][0] * width, y: HOMES[i][1] * width }, placed: 0, count: 0, ms: 0, perCar: 0, next: 0, decided: 0, bumps: 0, over: 0, full: false }));
     this.clear();
   }
 
@@ -65,8 +74,8 @@ export class MixedCity {
 
   clear() {
     this.home.call.city_clear(this.home.lanes, this.lanes);
-    this.time = 0;
-    for (const team of this.teams) Object.assign(team, { count: 0, placed: 0, ms: 0, perCar: 0, next: 0, decided: 0, bumps: 0 });
+    this.time = this.target = 0;
+    for (const team of this.teams) Object.assign(team, { count: 0, placed: 0, ms: 0, perCar: 0, next: 0, decided: 0, bumps: 0, over: 0, full: false });
   }
 
   /** How far a language has spread, in junctions. */
@@ -95,9 +104,9 @@ export class MixedCity {
     for (let i = 0; i < teams.length; i++) this.think(teams[(i + time) % teams.length], mode, budget); // take turns at going first
     for (const team of teams)
       home.call.city_drive(home.cars + team.from * CAR, team.count, home.acc + team.from * ACC, team.count, time, this.width, team.home.x, team.home.y, this.radius(team));
-    if (mode === "cars") for (const team of teams) team.bumps += home.call.city_bump(home.cars, cars, team.from, team.count, time);
+    if (mode === "late") for (const team of teams) team.bumps += home.call.city_bump(home.cars, cars, team.from, team.count, time);
     home.call.city_cross(home.cars, cars, home.lanes, lanes, this.width);
-    if (mode === "time") this.grow(budget);
+    if (mode === "test") this.grow(budget);
     this.time++;
   }
 
@@ -116,7 +125,7 @@ export class MixedCity {
     if (team.count === 0) return;
     // How many cars fit into the time is known from the steps before: the browser's clock is too coarse to look at it in between.
     const fits = team.perCar > 0 ? Math.max(1, Math.floor(budget / team.perCar)) : 1000;
-    team.decided = mode === "time" ? team.count : Math.min(team.count, fits);
+    team.decided = mode === "test" ? team.count : Math.min(team.count, fits);
     const first = Math.min(team.decided, team.count - team.next), rest = team.decided - first;
     const start = performance.now();
     team.brain.think(team.from + team.next, first, this.time);
@@ -134,14 +143,15 @@ export class MixedCity {
     new Uint8Array(this.home.memory.buffer).set(new Uint8Array(brain.memory.buffer, brain.acc + at, count * ACC), this.home.acc + at);
   }
 
-  /** Adds cars while there is time left, slower close to the limit because traffic needs a while to settle, and takes some back beyond it. */
+  /** Gives everyone who is not full equally many cars, slowly enough that traffic settles. */
   private grow(budget: number) {
-    const { home, lanes, cars } = this;
+    if (this.teams.every((team) => team.full)) return;
+    this.target += 20 + this.target * 0.0015;
     for (const team of this.teams) {
-      const left = 1 - team.ms / budget;
-      if (left > 0.01) this.add(team, Math.ceil((200 + team.count * 0.02) * left * left));
-      for (let extra = left < -0.02 ? Math.ceil(team.count * 0.01 * Math.min(1, -left)) : 0; extra > 0; extra--)
-        home.call.city_remove(home.cars, cars, home.lanes, lanes, team.from + --team.count);
+      if (team.full) continue;
+      team.over = team.ms > budget ? team.over + 1 : 0;
+      team.full = team.over >= PATIENCE || team.count >= this.share;
+      if (!team.full) this.add(team, Math.floor(this.target) - team.count);
     }
   }
 
