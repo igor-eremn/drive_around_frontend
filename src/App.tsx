@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { connect } from "./net/connection";
 import Scene from "./scene/Scene";
+import RouteSearch from "./search/RouteSearch";
 import { useApp } from "./store";
 import { CarSign, FindCar } from "./ui/CarSign";
 import { LightSign } from "./ui/LightSign";
@@ -17,7 +18,16 @@ export default function App() {
   const closing = useApp((s) => s.closing);
   const split = useApp((s) => Boolean(s.server?.split));
   const night = useApp((s) => s.night);
+  const searching = useApp((s) => s.searching && s.city !== null);
   useEffect(connect, []);
+  if (searching) {
+    return (
+      <>
+        <Scene />
+        <RouteSearch />
+      </>
+    );
+  }
 
   return (
     <>

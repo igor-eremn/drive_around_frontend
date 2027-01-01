@@ -161,15 +161,30 @@ export type Junction = {
   };
 };
 
+/** How one method looked for a way through the city. */
+export type Run = {
+  method: "astar" | "dijkstra" | "bfs" | "dfs";
+  /** The link it looked at and the one it came from, or -1, step by step. */
+  visits: number[];
+  path: number[];
+  /** To drive it in the traffic at that moment. */
+  seconds: number;
+  /** The search really took. */
+  micros: number;
+};
+
+export type Search = { start: number; goal: number; runs: Run[] };
+
 export type ServerMessage =
   | { type: "city"; data: City }
   | { type: "state"; data: ServerState }
   | { type: "stats"; data: { future: Future; about: Stats } }
   | { type: "car"; data: { future: Future; about: CarDetail } }
   | { type: "junction"; data: { future: Future; about: Junction } }
+  | { type: "search"; data: Search }
   | { type: "notice"; data: string };
 
-export type Command = "watch" | "watchLight" | "speed" | "paused" | "navigation" | "cars" | "restart" | "close" | "reopen" | "splitClose" | "splitLights" | "splitTraining" | "lights" | "keep" | "crash" | "crashes" | "rain" | "rush";
+export type Command = "watch" | "watchLight" | "speed" | "paused" | "navigation" | "cars" | "restart" | "close" | "reopen" | "splitClose" | "splitLights" | "splitTraining" | "lights" | "keep" | "crash" | "crashes" | "rain" | "rush" | "search";
 
 export const Flag = { parked: 1, braking: 2, left: 4, right: 8, waiting: 16, jammed: 32, crashed: 64, siren: 128 } as const;
 

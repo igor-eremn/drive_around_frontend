@@ -23,6 +23,7 @@ const BOTH: Future[] = [0, 1];
 export default function Scene() {
   const city = useApp((s) => s.city);
   const paint = useApp((s) => s.paint);
+  const searching = useApp((s) => s.searching);
   const closing = useApp((s) => s.closing);
   const futures = useApp((s) => (s.server?.split ? BOTH : ONE));
   const [dpr, setDpr] = useState(SHARP);
@@ -30,6 +31,7 @@ export default function Scene() {
   return (
     <Canvas
       dpr={dpr}
+      frameloop={searching ? "never" : "always"}
       camera={{ position: [-250, 560, 720], fov: 38, near: 40, far: 7000 }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
       shadows={{ type: THREE.PCFShadowMap, autoUpdate: false }}

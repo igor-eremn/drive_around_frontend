@@ -35,6 +35,7 @@ use another address, set `VITE_BACKEND_WS_URL` (default `ws://localhost:8080/ws`
 | Streets | Close streets, now or on a schedule, and reopen them |
 | Smart lights | Switch every traffic light between the timer and the trained network |
 | Compare | Two cities side by side: smart lights and the timer, before and after training, or a street open and closed |
+| Find a way | Watch A\*, Dijkstra, BFS and DFS look for the same way in slow motion. Click two streets to choose a trip, switch methods on and off, Esc to leave |
 | Which streets gained? | In a comparison: green streets have fewer cars standing, red ones more |
 | Esc | Stop following, close the traffic light card, or cancel closing a street |
 
@@ -83,6 +84,7 @@ flowchart LR
 | `src/city/` | Types for the city, and paths sampled by distance |
 | `src/scene/` | Everything in 3D. `*Geometry.ts` files build meshes; `.tsx` files show them. `model.ts` is the look by day and night, `Trails.tsx` the streaks, `Rain.tsx` the drops, `Side.tsx` the two cities, `CameraRig.tsx` the cameras |
 | `src/ui/` | Cards and charts. `history.ts` remembers the numbers for them, `compare.ts` words the results |
+| `src/search/` | The route search: `map.ts` draws the flat maps, `race.ts` words the result |
 | `src/languages/` | The language city, on its own |
 | `src/store.ts` | Shared state. Car positions stay out of it: they change every frame |
 

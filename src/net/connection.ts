@@ -8,7 +8,7 @@ const RETRY_MS = 1500;
 
 let socket: WebSocket | null = null;
 
-export function send(type: Command, value = 0, plan?: ClosurePlan) {
+export function send(type: Command, value = 0, plan?: ClosurePlan | { goal: number }) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, value, ...plan }));
 }
 
@@ -89,6 +89,9 @@ function receive(message: ServerMessage) {
     case "junction":
       if (message.data.about.id !== useApp.getState().light) break;
       useApp.setState((s) => ({ junctions: replace(s.junctions, message.data.future, message.data.about) }));
+      break;
+    case "search":
+      useApp.setState({ search: message.data });
       break;
     case "notice":
       useApp.setState({ notice: message.data });

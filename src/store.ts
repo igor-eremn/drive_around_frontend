@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { City } from "./city/types";
 import type { Moment } from "./ui/history";
-import type { CarDetail, ClosurePlan, Future, Junction, ServerState, Stats } from "./net/protocol";
+import type { CarDetail, ClosurePlan, Future, Junction, Search, ServerState, Stats } from "./net/protocol";
 
 export type CameraMode = "free" | "chase" | "driver" | "top";
 
@@ -27,6 +27,9 @@ type AppState = {
   plan: ClosurePlan;
   /** The street control panel is open. */
   streetsOpen: boolean;
+  /** Watching how routes are found, instead of the city. */
+  searching: boolean;
+  search: Search | null;
   notice: string | null;
   /** Looking straight down on the folded map. */
   flat: boolean;
@@ -52,6 +55,8 @@ export const useApp = create<AppState>(() => ({
   closing: null,
   plan: { whole: false, after: 0, lasting: 0 },
   streetsOpen: false,
+  searching: false,
+  search: null,
   notice: null,
   flat: false,
   tilting: false,

@@ -53,6 +53,9 @@ export function PlaybackBar() {
         </button>
       )}
       <Compare />
+      <button type="button" onClick={() => useApp.setState({ searching: true, closing: null, notice: null })}>
+        Find a way
+      </button>
     </div>
   );
 }

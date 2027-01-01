@@ -1,0 +1,84 @@
+@import "../languages/languages.css";
+
+.hud.search {
+  display: flex;
+  gap: 16px;
+  padding-bottom: 76px;
+  background: #0a1024;
+}
+.search .languages {
+  position: static;
+  flex: none;
+  width: 330px;
+  max-height: 100%;
+  align-self: start;
+}
+.search .languages li i {
+  background: #4a86ff;
+  transition: none;
+}
+.search .languages li i.arrived {
+  background: var(--wood);
+}
+.search .maps {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1fr 1fr;
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+.search .maps.of-1 {
+  grid-template-columns: 1fr;
+}
+.search figure {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+}
+.search figcaption {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--quiet);
+}
+.search figcaption strong {
+  margin-right: 6px;
+  color: var(--ink);
+  font-size: 22px;
+  line-height: 1.2;
+}
+.search figure div {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.search canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+@media (max-width: 800px) {
+  .hud.search {
+    flex-direction: column;
+    overflow-y: auto;
+    padding-bottom: 150px;
+    pointer-events: auto;
+  }
+  .search .languages {
+    width: 100%;
+    max-height: none;
+  }
+  .search .maps {
+    flex: none;
+    grid-template-columns: 1fr;
+    grid-auto-rows: 300px;
+  }
+  .search .bottom {
+    position: fixed;
+  }
+}
