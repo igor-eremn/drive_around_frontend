@@ -4,6 +4,7 @@ import * as THREE from "three";
 import type { City } from "../city/types";
 import { playbackOf, type Playback } from "../net/playback";
 import { Flag, inGarage } from "../net/protocol";
+import { BEAM_FAR, beamCones } from "./lightCones";
 import { model, modelMaterial } from "./model";
 import { useApp } from "../store";
 import type { Future } from "../net/protocol";
@@ -18,6 +19,7 @@ const HOT = new THREE.Color("#ff1a0a");
 const HEADLIGHT = new THREE.Color("#ffdca8");
 const CLOSE = 100; // metres from the camera within which cars have every detail
 const MOST_CLOSE = 64; // of each kind
+const MOST_CONES = 300;
 const LIFT = 1.6; // seconds a car takes down into a garage
 const DEEP = 3.6; // metres
 const SKEW = 0.3; // radians a wreck stands across its lane
@@ -32,6 +34,7 @@ class CarMeshes {
   private readonly blinkers: THREE.InstancedMesh;
   private readonly shadows: THREE.InstancedMesh;
   private readonly beams: THREE.InstancedMesh; // headlights on the road, at night
+  private readonly cones: THREE.InstancedMesh; // headlights in the air, near the eye
   private readonly embers: THREE.InstancedMesh; // red light around cars that brake or stand, at night
   private readonly mirrors: THREE.InstancedMesh; // tail lights, then headlights, on a wet street
   private readonly beacons: THREE.InstancedMesh; // two per ambulance and police car
@@ -98,6 +101,8 @@ class CarMeshes {
     this.mirrors.setColorAt(0, HOT); // makes room for colours
     this.flashes = new THREE.InstancedMesh(shade, new THREE.MeshBasicMaterial({ map: halo(), color: "#17357f", ...light }), this.rescuers.length);
 
+    this.cones = beamCones(MOST_CONES);
+
     for (const mesh of this.all()) {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
@@ -107,7 +112,7 @@ class CarMeshes {
   }
 
   private others() {
-    return [this.shadows, this.embers, this.beams, this.mirrors, this.flashes, this.tails, this.blinkers, this.beacons];
+    return [this.shadows, this.embers, this.beams, this.cones, this.mirrors, this.flashes, this.tails, this.blinkers, this.beacons];
   }
 
   private all() {
@@ -128,10 +133,10 @@ class CarMeshes {
     const night = model.night.value;
     const wet = model.wet.value * (0.2 + 0.8 * night);
     this.mirrors.visible = wet > 0.01;
-    this.beams.visible = this.embers.visible = night > 0.01;
+    this.beams.visible = this.cones.visible = this.embers.visible = night > 0.01;
     (this.beams.material as THREE.MeshBasicMaterial).opacity = night * 0.5;
     if (count !== this.drawn) this.show(count);
-    for (const mesh of this.close) mesh.count = 0;
+    for (const mesh of [...this.close, this.cones]) mesh.count = 0;
     for (let id = 0; id < count; id++) {
       const k = id * 4;
       const { length, width } = carShapes[this.kinds[id]];
@@ -143,7 +148,8 @@ class CarMeshes {
       this.matrix.makeRotationFromEuler(this.euler.set(0, -poses[k + 3] + skew, 0)).setPosition(poses[k], poses[k + 2] + 0.02 - sunk * DEEP, poses[k + 1]);
       const kind = this.kinds[id];
       const close = this.close[kind];
-      const near = Math.hypot(poses[k] - eye.x, poses[k + 2] - eye.y, poses[k + 1] - eye.z) < CLOSE && close.count < close.instanceMatrix.count;
+      const far = Math.hypot(poses[k] - eye.x, poses[k + 2] - eye.y, poses[k + 1] - eye.z);
+      const near = far < CLOSE && close.count < close.instanceMatrix.count;
       this.bodies[kind].setMatrixAt(this.slot[id], near ? HIDDEN : this.matrix);
       if (near) {
         close.setMatrixAt(close.count, this.matrix);
@@ -173,6 +179,11 @@ class CarMeshes {
         const parked = flags[id] & Flag.parked;
         this.offset.makeScale(bike ? 9 : 15, 1, bike ? 3.4 : 6.4).setPosition(length / 2 + (bike ? 4.4 : 7), 0.05, 0);
         this.beams.setMatrixAt(id, parked || wreck ? HIDDEN : this.part.multiplyMatrices(this.matrix, this.offset));
+        if (!parked && !wreck && far < BEAM_FAR && glow < 0.95 && this.cones.count < MOST_CONES) {
+          // In a queue the car ahead is in the way.
+          this.offset.makeScale(1 - glow, 1, bike ? 0.1 : 1).setPosition(length / 2, 0, 0);
+          this.cones.setMatrixAt(this.cones.count++, this.part.multiplyMatrices(this.matrix, this.offset));
+        }
         const red = parked ? 0 : flags[id] & Flag.waiting ? 0.34 + glow * 0.5 : flags[id] & Flag.braking ? 0.2 : 0.07;
         this.offset.makeScale(7 + glow * 5, 1, width + 4 + glow * 4).setPosition(-length / 2 - 0.6, 0.05, 0);
         this.embers.setMatrixAt(id, red ? this.part.multiplyMatrices(this.matrix, this.offset) : HIDDEN);

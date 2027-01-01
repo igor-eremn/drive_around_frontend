@@ -26,11 +26,11 @@ export default function Scene() {
   const searching = useApp((s) => s.searching);
   const closing = useApp((s) => s.closing);
   const futures = useApp((s) => (s.server?.split ? BOTH : ONE));
-  const [dpr, setDpr] = useState(SHARP);
+  const [slow, setSlow] = useState(false);
 
   return (
     <Canvas
-      dpr={dpr}
+      dpr={slow ? 1 : SHARP}
       frameloop={searching ? "never" : "always"}
       camera={{ position: [-250, 560, 720], fov: 38, near: 40, far: 7000 }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
@@ -57,8 +57,8 @@ export default function Scene() {
       />
       {city && (
         <>
-          {/* Slow computers get fewer pixels. Under 10 fps the tab is just in the background. */}
-          <PerformanceMonitor bounds={() => [40, 60]} onDecline={({ fps }) => fps > 10 && setDpr(1)} />
+          {/* Slow computers get fewer pixels and no glow. Under 10 fps the tab is just in the background. */}
+          <PerformanceMonitor bounds={() => [40, 60]} onDecline={({ fps }) => fps > 10 && setSlow(true)} />
           <CityMesh city={city} />
           <Life city={city} />
           {futures.map((future) => (
@@ -80,7 +80,7 @@ export default function Scene() {
       <CameraRig />
       <Dusk />
       <Rain />
-      <Views />
+      <Views rich={!slow} />
     </Canvas>
   );
 }

@@ -7,6 +7,7 @@ import { buildBuildings, FLOOR_HEIGHT } from "./buildingGeometry";
 import { buildDetails, placeLamps } from "./detailGeometry";
 import { buildGround, buildMarkings, buildStructures } from "./groundGeometry";
 import { BASE, BASE_BOTTOM, streetNames, title } from "./lettering";
+import { lampCones } from "./lightCones";
 import { MeshBuilder } from "./meshBuilder";
 import { glowMap, heightMap, model, modelMaterial } from "./model";
 import { materials, palette, seeded } from "./palette";
@@ -25,9 +26,10 @@ export default function CityMesh({ city }: { city: City }) {
       new THREE.Mesh(buildBuildings(city), modelMaterial({ folds: true, nestled: true, floors: FLOOR_HEIGHT, plan: palette.plan })),
       buildTrees(city),
       table(),
+      lampCones(lamps),
     ];
     parts.forEach((mesh, i) => {
-      mesh.receiveShadow = true;
+      mesh.receiveShadow = i <= 6;
       mesh.castShadow = i >= 2 && i <= 5;
       mesh.frustumCulled = false;
     });

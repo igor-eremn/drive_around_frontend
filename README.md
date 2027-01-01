@@ -75,6 +75,8 @@ flowchart LR
 - **Light trails:** a texture remembers where every car was, 30 points over 9 seconds. The graphics card builds all 2,000 ribbons from it in one draw call.
 - **Night:** `glowMap` paints every street lamp's light on the ground once, from above. The shader in `model.ts` adds moonlight, windows and reflections in the water.
 - **Rain:** the same shader makes streets dark and lets them mirror the street lamps, most of all in puddles. The lamps of every car get a long smear toward the camera, and 7,000 drops fall around it.
+- **Light in the air:** `lightCones.ts` puts a cone under every street lamp and in front of headlights nearby. They are faint on a dry night and clear in rain.
+- **The last touch:** `finish.ts` takes the finished night picture, lets bright lights glow and makes shadows bluer and highlights warmer. By day, on the flat map and on slow computers it does nothing.
 
 ## Structure
 
@@ -82,7 +84,7 @@ flowchart LR
 |---|---|
 | `src/net/` | Connection, message decoding, and smooth playback between server frames |
 | `src/city/` | Types for the city, and paths sampled by distance |
-| `src/scene/` | Everything in 3D. `*Geometry.ts` files build meshes; `.tsx` files show them. `model.ts` is the look by day and night, `Trails.tsx` the streaks, `Rain.tsx` the drops, `Side.tsx` the two cities, `CameraRig.tsx` the cameras |
+| `src/scene/` | Everything in 3D. `*Geometry.ts` files build meshes; `.tsx` files show them. `model.ts` is the look by day and night, `Trails.tsx` the streaks, `Rain.tsx` the drops, `lightCones.ts` and `finish.ts` the light, `Side.tsx` the two cities, `CameraRig.tsx` the cameras |
 | `src/ui/` | Cards and charts. `history.ts` remembers the numbers for them, `compare.ts` words the results |
 | `src/search/` | The route search: `map.ts` draws the flat maps, `race.ts` words the result |
 | `src/languages/` | The language city, on its own |
