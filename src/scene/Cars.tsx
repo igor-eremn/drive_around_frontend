@@ -60,18 +60,13 @@ class CarMeshes {
     this.close.forEach((mesh) => mesh.count && mesh.setColorAt(0, GROUND)); // makes room for colours
 
     // Unit-width pair of lamps, stretched to each car.
-    const lamps = new THREE.BufferGeometry();
-    const pair = [-1, 1].map((side) => new THREE.BoxGeometry(0.06, 0.13, 0.26).translate(0, 0, side).toNonIndexed());
-    for (const name of ["position", "normal"]) {
-      const joined = pair.flatMap((g) => Array.from(g.getAttribute(name).array));
-      lamps.setAttribute(name, new THREE.Float32BufferAttribute(joined, 3));
-    }
+    const lamps = joined([-1, 1].map((side) => new THREE.BoxGeometry(0.06, 0.13, 0.26).translate(0, 0, side)));
     this.tails = new THREE.InstancedMesh(lamps, new THREE.MeshBasicMaterial({ toneMapped: false }), kinds.length);
     kinds.forEach((_, id) => this.tails.setColorAt(id, TAIL_OFF));
     this.blinkers = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(1, 0.2, 0.24),
+      joined([-1, 1].map((end) => new THREE.BoxGeometry(0.02, 0.2, 0.24).translate(end * 0.49, 0, 0))), // front and back, stretched to the car's length
       new THREE.MeshBasicMaterial({ color: "#ff9d00", toneMapped: false }),
-      kinds.length,
+      kinds.length * 2,
     );
 
     this.rescuers = kinds.flatMap((kind, id) => (BEACONS[kind] ? [id] : []));
@@ -115,7 +110,8 @@ class CarMeshes {
   private show(count: number) {
     this.drawn = count;
     this.bodies.forEach((mesh, kind) => (mesh.count = this.kinds.slice(0, count).filter((k) => k === kind).length));
-    for (const mesh of [this.tails, this.blinkers, this.shadows, this.beams, this.embers]) mesh.count = count;
+    for (const mesh of [this.tails, this.shadows, this.beams, this.embers]) mesh.count = count;
+    this.blinkers.count = count * 2;
   }
 
   update(time: number, delta: number, eye: THREE.Vector3) {
@@ -146,16 +142,11 @@ class CarMeshes {
       this.tails.setMatrixAt(id, this.part.multiplyMatrices(this.matrix, this.offset));
       this.tails.setColorAt(id, flags[id] & Flag.braking ? TAIL_ON : TAIL_OFF);
 
-      const side = flags[id] & Flag.left ? -1 : flags[id] & Flag.right ? 1 : 0;
-      if (side !== 0 && blinkOn) {
+      for (const side of [-1, 1]) {
+        const lit = blinkOn && (wreck || flags[id] & (side < 0 ? Flag.left : Flag.right)); // a wreck uses both as hazard lights
         if (bike) this.offset.makeScale(0.12, 0.6, 0.5).setPosition(-0.85, 0.75, side * 0.2);
         else this.offset.makeScale(length + 0.06, 1, 1).setPosition(0, 0.66, side * (tailLights[kind].out + 0.05));
-        this.blinkers.setMatrixAt(id, this.part.multiplyMatrices(this.matrix, this.offset));
-      } else if (wreck && blinkOn) {
-        this.offset.makeScale(length + 0.06, 1, width * 4).setPosition(0, 0.66, 0); // hazard lights
-        this.blinkers.setMatrixAt(id, this.part.multiplyMatrices(this.matrix, this.offset));
-      } else {
-        this.blinkers.setMatrixAt(id, HIDDEN);
+        this.blinkers.setMatrixAt(id * 2 + (side + 1) / 2, lit ? this.part.multiplyMatrices(this.matrix, this.offset) : HIDDEN);
       }
 
       // Queues glow, and fade slowly, so stop-and-go traffic doesn't flicker.
@@ -200,6 +191,14 @@ class CarMeshes {
       mesh.dispose();
     }
   }
+}
+
+/** Several shapes as one. */
+function joined(parts: THREE.BufferGeometry[]) {
+  const whole = new THREE.BufferGeometry();
+  const loose = parts.map((g) => g.toNonIndexed());
+  for (const name of ["position", "normal"]) whole.setAttribute(name, new THREE.Float32BufferAttribute(loose.flatMap((g) => Array.from(g.getAttribute(name).array)), 3));
+  return whole;
 }
 
 function paintFor(kind: number, nth: number) {
