@@ -26,7 +26,7 @@ use another address, set `VITE_BACKEND_WS_URL` (default `ws://localhost:8080/ws`
 | Scroll, or R and F | Zoom |
 | Right-drag, or Q and E | Turn |
 | Flat map, or look straight down | Turn the city into a plan with street names |
-| Night | Switch between the night and the white model by day |
+| Night | Switch between night and day |
 | Rain | Start or stop it. Streets shine, drivers go slower and brake earlier |
 | Rush hour | Everyone drives to work downtown, then home again, until you switch it off. The card counts who has arrived |
 | Pause, 1× to 8× | Stop time, or speed it up |
