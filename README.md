@@ -79,7 +79,7 @@ flowchart LR
 - **The last touch:** `finish.ts` takes the finished night picture, lets bright lights glow and makes shadows bluer and highlights warmer. By day, on the flat map and on slow computers it does nothing.
 - **Surfaces:** `surfaces.ts` computes brick, concrete, plaster, asphalt, paving, grass and water from the place on the surface. There are no pictures to load. By day every wall has the windows that light up at night.
 - **Cars up close:** within 100 m, wheels turn and steer, the body leans when braking and turning, and the windows show seats and a driver. Paint and glass mirror the buildings around.
-- **Slow computers:** everyone starts with everything. Under 40 pictures per second, `Scene.tsx` first drops the surfaces, then the glow and the extra pixels.
+- **Slow computers:** everyone starts with everything. Under 40 pictures per second, `Scene.tsx` first drops the surfaces, then the glow and the extra pixels. `quality.ts` decides, and brings them back if that did not help or the computer was only busy for a moment.
 
 ## Structure
 

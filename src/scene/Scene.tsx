@@ -10,6 +10,7 @@ import Life from "./Life";
 import { ClosedStreets, GainsOverlay, JamThread, SelectedLight, SelectedRoute, StreetPicker, TrafficOverlay } from "./Overlays";
 import { setRich } from "./model";
 import { palette } from "./palette";
+import { Quality } from "./quality";
 import Rain from "./Rain";
 import Signals from "./Signals";
 import { Side, Views } from "./Side";
@@ -17,6 +18,8 @@ import Trails, { Dusk } from "./Trails";
 import type { Future } from "../net/protocol";
 
 const SHARP = Math.min(window.devicePixelRatio, 2);
+
+const RETRY = 60_000; // ms on plain graphics before trying more
 
 const ONE: Future[] = [0];
 const BOTH: Future[] = [0, 1];
@@ -27,12 +30,18 @@ export default function Scene() {
   const searching = useApp((s) => s.searching);
   const closing = useApp((s) => s.closing);
   const futures = useApp((s) => (s.server?.split ? BOTH : ONE));
-  const [quality, setQuality] = useState(2); // 2 is everything, 1 has plain surfaces, 0 also fewer pixels and no glow
-  useEffect(() => setRich(quality === 2), [quality]);
+  const [quality] = useState(() => new Quality());
+  const [level, setLevel] = useState(quality.level);
+  useEffect(() => {
+    setRich(level === 2);
+    if (!quality.mayRetry) return;
+    const again = setTimeout(() => setLevel(quality.retry()), RETRY);
+    return () => clearTimeout(again);
+  }, [quality, level]);
 
   return (
     <Canvas
-      dpr={quality ? SHARP : 1}
+      dpr={level ? SHARP : 1}
       frameloop={searching ? "never" : "always"}
       camera={{ position: [-250, 560, 720], fov: 38, near: 40, far: 7000 }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
@@ -60,7 +69,7 @@ export default function Scene() {
       {city && (
         <>
           {/* Everyone starts with everything; a computer that cannot keep up steps down until it can. Under 10 fps the tab is just in the background. */}
-          <PerformanceMonitor bounds={() => [40, 60]} onDecline={({ fps }) => fps > 10 && setQuality((q) => Math.max(0, q - 1))} />
+          <PerformanceMonitor bounds={() => [40, 60]} onDecline={({ fps }) => fps > 10 && setLevel(quality.tooSlow(fps))} />
           <CityMesh city={city} />
           <Life city={city} />
           {futures.map((future) => (
@@ -82,7 +91,7 @@ export default function Scene() {
       <CameraRig />
       <Dusk />
       <Rain />
-      <Views rich={quality > 0} />
+      <Views rich={level > 0} />
     </Canvas>
   );
 }
