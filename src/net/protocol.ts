@@ -8,6 +8,7 @@ export type ServerState = {
   /** A trained network runs the lights, not the timer. */
   learned: boolean;
   rain: boolean;
+  rush: boolean;
   /** Per hour of city time, except during a comparison. */
   crashes: number;
   cars: number;
@@ -90,6 +91,17 @@ export type Stats = {
   /** Jams of ten cars or more. */
   bigJams: number;
   crashes: Crash[];
+  rush: Rush | null;
+};
+
+/** The rush hour: commuters drive downtown, and once they are there, home. */
+export type Rush = {
+  to: "work" | "home";
+  /** Commuters who have arrived, of all. */
+  there: number;
+  all: number;
+  /** Seconds the way before this one took, or 0. */
+  took: number;
 };
 
 export type CarDetail = {
@@ -102,6 +114,7 @@ export type CarDetail = {
   target: string;
   speed: number;
   distance: number;
+  /** Until it arrives or, if parked, leaves. -1 if it waits for the next rush. */
   seconds: number;
   waited: number;
   route: number[];
@@ -156,9 +169,12 @@ export type ServerMessage =
   | { type: "junction"; data: { future: Future; about: Junction } }
   | { type: "notice"; data: string };
 
-export type Command = "watch" | "watchLight" | "speed" | "paused" | "navigation" | "cars" | "restart" | "close" | "reopen" | "splitClose" | "splitLights" | "splitTraining" | "lights" | "keep" | "crash" | "crashes" | "rain";
+export type Command = "watch" | "watchLight" | "speed" | "paused" | "navigation" | "cars" | "restart" | "close" | "reopen" | "splitClose" | "splitLights" | "splitTraining" | "lights" | "keep" | "crash" | "crashes" | "rain" | "rush";
 
 export const Flag = { parked: 1, braking: 2, left: 4, right: 8, waiting: 16, jammed: 32, crashed: 64, siren: 128 } as const;
+
+/** Parked in a garage: a parked car doesn't brake otherwise. */
+export const inGarage = (flags: number) => (flags & 3) === 3;
 
 /** Everything that moves at one simulation step. */
 export type Frame = {

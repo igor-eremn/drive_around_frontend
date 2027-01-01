@@ -3,7 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { City } from "../city/types";
 import { playbackOf, type Playback } from "../net/playback";
-import { Flag } from "../net/protocol";
+import { Flag, inGarage } from "../net/protocol";
 import { model, modelMaterial } from "./model";
 import { useApp } from "../store";
 import type { Future } from "../net/protocol";
@@ -18,6 +18,8 @@ const HOT = new THREE.Color("#ff1a0a");
 const HEADLIGHT = new THREE.Color("#ffdca8");
 const CLOSE = 100; // metres from the camera within which cars have every detail
 const MOST_CLOSE = 64; // of each kind
+const LIFT = 1.6; // seconds a car takes down into a garage
+const DEEP = 3.6; // metres
 const SKEW = 0.3; // radians a wreck stands across its lane
 
 /** Draws every car with one instanced mesh per body, plus lamps and shadows. */
@@ -37,6 +39,7 @@ class CarMeshes {
   private readonly rescuers: number[];
   private readonly kinds: number[];
   private readonly slot: number[] = []; // index within its kind's mesh
+  private readonly sunk: Float32Array; // by car: 1 is out of sight, taken down into a garage
   private readonly glow: Float32Array; // by car: 0 is a shadow, 1 the red of a jam
   private readonly shade = new THREE.Color();
   private drawn = -1;
@@ -51,6 +54,7 @@ class CarMeshes {
     this.playback = playbackOf(future);
     this.kinds = kinds;
     this.glow = new Float32Array(kinds.length);
+    this.sunk = new Float32Array(kinds.length);
     const used = carShapes.map(() => 0);
     for (const kind of kinds) this.slot.push(used[kind]++);
 
@@ -133,7 +137,10 @@ class CarMeshes {
       const { length, width } = carShapes[this.kinds[id]];
       const wreck = flags[id] & Flag.crashed;
       const skew = wreck ? (id % 2 ? SKEW : -SKEW) : 0;
-      this.matrix.makeRotationFromEuler(this.euler.set(0, -poses[k + 3] + skew, 0)).setPosition(poses[k], poses[k + 2] + 0.02, poses[k + 1]);
+      const away = inGarage(flags[id]) ? 1 : 0;
+      this.sunk[id] += THREE.MathUtils.clamp(away - this.sunk[id], -delta * 4, delta / LIFT);
+      const sunk = this.sunk[id];
+      this.matrix.makeRotationFromEuler(this.euler.set(0, -poses[k + 3] + skew, 0)).setPosition(poses[k], poses[k + 2] + 0.02 - sunk * DEEP, poses[k + 1]);
       const kind = this.kinds[id];
       const close = this.close[kind];
       const near = Math.hypot(poses[k] - eye.x, poses[k + 2] - eye.y, poses[k + 1] - eye.z) < CLOSE && close.count < close.instanceMatrix.count;

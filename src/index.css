@@ -477,6 +477,9 @@ body,
   font-size: 34px;
   line-height: 1;
 }
+.sides span {
+  display: block;
+}
 .sides span,
 .sides strong {
   color: var(--ink);
@@ -528,6 +531,9 @@ body,
   font-size: 34px;
   line-height: 1;
 }
+.city .rush {
+  margin-bottom: 10px;
+}
 .city .trend {
   margin: 4px 0 10px;
 }
@@ -539,12 +545,12 @@ body,
 .arrival .bad {
   color: var(--red);
 }
-.arrival .way {
+.way {
   height: 5px;
   margin: 5px 0 6px;
   background: var(--mist);
 }
-.arrival .way i {
+.way i {
   display: block;
   height: 100%;
   background: var(--wood);

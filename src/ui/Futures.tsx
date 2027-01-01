@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { City } from "../city/types";
 import { send } from "../net/connection";
-import type { Split, Stats } from "../net/protocol";
+import type { Rush, Split, Stats } from "../net/protocol";
 import { useApp } from "../store";
 import { better, further, gains, sideNames, tooEarly, verdict } from "./compare";
 import { finalTest } from "./finalTest";
@@ -17,6 +17,12 @@ function waitSince(s: Stats, split: Split) {
   return trips > 0 ? `${Math.round((s.waited - split.waited) / trips)} s` : "…";
 }
 
+/** The rush hour in one line. */
+function rushLine({ to, there, all, took }: Rush) {
+  const now = `${number.format(there)} of ${number.format(all)} ${to === "work" ? "at work" : "home again"}`;
+  return took ? `${now}. The way ${to === "work" ? "home" : "to work"} took ${Math.round(took / 60)} min` : now;
+}
+
 /** The names of the two cities, above each. */
 export function SideNames() {
   const split = useApp((s) => s.server?.split);
@@ -30,6 +36,7 @@ export function SideNames() {
         <p key={name} className={i === good ? "good" : "bad"}>
           <strong>{name}</strong>
           {stats[i] && <span>{number.format(stats[i].trips - split.trips)} trips finished, {number.format(stats[i].waiting)} cars standing</span>}
+          {stats[i]?.rush && <span>{rushLine(stats[i].rush)}</span>}
         </p>
       ))}
     </div>

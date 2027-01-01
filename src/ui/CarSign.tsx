@@ -149,7 +149,7 @@ export function CarSign() {
             </div>
             {car.parked ? (
               <p>
-                {car.line > 0 ? "At the stop" : "Parked"}, leaves in {duration(car.seconds)}
+                {car.seconds < 0 ? "Parked until everyone has arrived" : `${car.line > 0 ? "At the stop" : "Parked"}, leaves in ${duration(car.seconds)}`}
               </p>
             ) : (
               <>

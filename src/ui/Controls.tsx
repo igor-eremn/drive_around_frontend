@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { selectCar, send } from "../net/connection";
-import type { Crash } from "../net/protocol";
+import type { Crash, Rush } from "../net/protocol";
 import { useApp } from "../store";
 import { Compare } from "./Futures";
 import { StreetsButton } from "./Streets";
@@ -43,6 +43,9 @@ export function PlaybackBar() {
       <button type="button" aria-pressed={server.rain} onClick={() => send("rain", server.rain ? 0 : 1)}>
         Rain
       </button>
+      <button type="button" aria-pressed={server.rush} onClick={() => send("rush", server.rush ? 0 : 1)}>
+        Rush hour
+      </button>
       <StreetsButton />
       {!server.split && (
         <button type="button" aria-pressed={server.learned} onClick={() => send("lights", server.learned ? 0 : 1)}>
@@ -72,6 +75,22 @@ function Crashes({ list }: { list: Crash[] }) {
   ));
 }
 
+/** How many commuters have arrived. */
+function RushHour({ rush }: { rush: Rush }) {
+  const there = rush.to === "work" ? "at work" : "home again";
+  return (
+    <div className="rush">
+      <p>
+        <b>{number.format(rush.there)}</b> of {number.format(rush.all)} {there}
+      </p>
+      <div className="way" aria-hidden="true">
+        <i style={{ width: `${(100 * rush.there) / rush.all}%` }} />
+      </div>
+      {rush.took > 0 && <p>The way {rush.to === "work" ? "home" : "to work"} took {clock(rush.took)}</p>}
+    </div>
+  );
+}
+
 /** Live numbers and the settings that shape the traffic. */
 export function CityPlate() {
   const [stats] = useApp((s) => s.stats);
@@ -95,6 +114,7 @@ export function CityPlate() {
         <strong>{number.format(stats.waiting)}</strong> cars standing still
       </p>
       <StandingChart history={history} />
+      {stats.rush && <RushHour rush={stats.rush} />}
       <table>
         <tbody>
           {rows.map(([label, value]) => (

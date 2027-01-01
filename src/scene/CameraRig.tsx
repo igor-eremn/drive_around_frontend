@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { playbackOf } from "../net/playback";
 import type { City } from "../city/types";
 import { selectCar, selectLight } from "../net/connection";
-import type { Future } from "../net/protocol";
+import { inGarage, type Future } from "../net/protocol";
 import { useApp } from "../store";
 import { enter, views } from "./views";
 
@@ -283,6 +283,7 @@ function usePicking(city: City | null) {
       let best = -1;
       let bestDistance = PICK_RADIUS;
       for (let id = 0; id < playback.count; id++) {
+        if (inGarage(playback.flags[id])) continue;
         const k = id * 4;
         p.set(playback.poses[k], playback.poses[k + 2] + 0.8, playback.poses[k + 1]).project(camera);
         const d = away();
