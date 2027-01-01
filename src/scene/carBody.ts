@@ -215,7 +215,32 @@ export class CarBody {
     return (this.spec.width / 2) * (1 - (this.spec.tip ?? 0.2)) * 0.95;
   }
 
-  cabin({ at: [rear, roof0, roof1, front], height, foot, roof, windows, closed }: CabinSpec) {
+  /** The shader shows what is behind its windows: seats halfway along the front ones. */
+  cabin(spec: CabinSpec) {
+    const [from, to] = spec.windows[spec.windows.length - 1] ?? [0, 0];
+    this.m.partOf([(from + to) / 2 - 0.3, spec.height, spec.closed ? 4 : 3], () => this.shell(spec));
+    if (this.fine && spec.windows.length) this.wipers(spec);
+  }
+
+  private wipers({ at: [, , roof1, front], height }: CabinSpec) {
+    const foot = this.top(front) + 0.05;
+    const on = (t: number, z: number): P3 => [front + (roof1 - front) * t, foot + (height + 0.02 - foot) * t + 0.035, z];
+    for (const z of [-0.5, 0.06]) tube(this.m, on(0.03, z), on(0.2, z + 0.44), 0.012, 0.008, BLACK, 4);
+  }
+
+  /** The gaps around hood or trunk lid, between two places along the car. */
+  lid(x0: number, x1: number) {
+    if (!this.fine) return;
+    const up = 0.006;
+    const at = (x: number, share: number): P3 => {
+      const edge = this.side(x, this.top(x));
+      return [x, this.top(x) + 0.022 + ((0.86 - share) / 0.36) * 0.018 + up, edge * share];
+    };
+    const xs = [x0, ...this.stations.filter((x) => x > x0 + 1e-3 && x < x1 - 1e-3), x1];
+    for (let i = 1; i < xs.length; i++) both(this.m, at(xs[i - 1], 0.845), at(xs[i], 0.845), at(xs[i], 0.83), at(xs[i - 1], 0.83), SEAM);
+  }
+
+  private shell({ at: [rear, roof0, roof1, front], height, foot, roof, windows, closed }: CabinSpec) {
     const { m, fine } = this;
     const flat = fine ? [0, 0.12, 0.3, 0.5, 0.7, 0.88, 1] : [0, 1];
     const xs = [rear, ...flat.map((t) => roof0 + (roof1 - roof0) * t), front];
@@ -329,6 +354,10 @@ export function tube(m: MeshBuilder, a: P3, b: P3, r0: number, r1: number, color
 
 /** Tyre and alloy rim. `face` is where its outer side is. */
 export function wheel(m: MeshBuilder, x: number, face: number, radius: number, thick: number, rim: string) {
+  m.partOf([x, radius, x > 0 ? 2 : 1], () => stillWheel(m, x, face, radius, thick, rim));
+}
+
+function stillWheel(m: MeshBuilder, x: number, face: number, radius: number, thick: number, rim: string) {
   const out = Math.sign(face);
   const sides = 22;
   const at = (a: number, r: number, depth: number): P3 => [x + r * Math.cos(a), radius + r * Math.sin(a), face - out * depth];

@@ -43,12 +43,14 @@ class CarMeshes {
   private readonly kinds: number[];
   private readonly slot: number[] = []; // index within its kind's mesh
   private readonly sunk: Float32Array; // by car: 1 is out of sight, taken down into a garage
+  private readonly ride: Float32Array; // by car: metres rolled, two smoothed speeds, smoothed turning, last x, y and heading
   private readonly glow: Float32Array; // by car: 0 is a shadow, 1 the red of a jam
   private readonly shade = new THREE.Color();
   private drawn = -1;
   readonly playback: Playback;
 
   private readonly matrix = new THREE.Matrix4();
+  private readonly tilted = new THREE.Matrix4(); // the body, leaning on its springs
   private readonly part = new THREE.Matrix4();
   private readonly offset = new THREE.Matrix4();
   private readonly euler = new THREE.Euler(0, 0, 0, "YZX");
@@ -57,13 +59,19 @@ class CarMeshes {
     this.playback = playbackOf(future);
     this.kinds = kinds;
     this.glow = new Float32Array(kinds.length);
+    this.ride = new Float32Array(kinds.length * 7);
     this.sunk = new Float32Array(kinds.length);
     const used = carShapes.map(() => 0);
     for (const kind of kinds) this.slot.push(used[kind]++);
 
     const paint = modelMaterial({ painted: true, vivid: true });
     this.bodies = carShapes.map((_, kind) => new THREE.InstancedMesh(buildCar(kind, false), paint, used[kind]));
-    this.close = carShapes.map((_, kind) => new THREE.InstancedMesh(buildCar(kind, true), paint, Math.min(MOST_CLOSE, used[kind])));
+    this.close = carShapes.map((_, kind) => {
+      const most = Math.min(MOST_CLOSE, used[kind]);
+      const body = buildCar(kind, true);
+      body.setAttribute("motion", new THREE.InstancedBufferAttribute(new Float32Array(most * 3), 3).setUsage(THREE.DynamicDrawUsage));
+      return new THREE.InstancedMesh(body, modelMaterial({ painted: true, vivid: true, rolls: true }), most);
+    });
     this.paints = kinds.map((kind, id) => new THREE.Color(paintFor(kind, this.slot[id])));
     kinds.forEach((kind, id) => this.bodies[kind].setColorAt(this.slot[id], this.paints[id]));
     this.close.forEach((mesh) => mesh.count && mesh.setColorAt(0, GROUND)); // makes room for colours
@@ -146,26 +154,32 @@ class CarMeshes {
       this.sunk[id] += THREE.MathUtils.clamp(away - this.sunk[id], -delta * 4, delta / LIFT);
       const sunk = this.sunk[id];
       this.matrix.makeRotationFromEuler(this.euler.set(0, -poses[k + 3] + skew, 0)).setPosition(poses[k], poses[k + 2] + 0.02 - sunk * DEEP, poses[k + 1]);
+      const [pitch, roll] = this.drive(id, poses, delta);
+      this.tilted.copy(this.matrix).multiply(this.part.makeRotationFromEuler(this.euler.set(roll, 0, pitch)));
       const kind = this.kinds[id];
       const close = this.close[kind];
       const far = Math.hypot(poses[k] - eye.x, poses[k + 2] - eye.y, poses[k + 1] - eye.z);
       const near = far < CLOSE && close.count < close.instanceMatrix.count;
-      this.bodies[kind].setMatrixAt(this.slot[id], near ? HIDDEN : this.matrix);
+      this.bodies[kind].setMatrixAt(this.slot[id], near ? HIDDEN : this.tilted);
       if (near) {
-        close.setMatrixAt(close.count, this.matrix);
+        close.setMatrixAt(close.count, this.tilted);
+        const r = id * 7;
+        const speed = this.ride[r + 1];
+        const steer = speed > 0.3 ? THREE.MathUtils.clamp(Math.atan((length * 0.6 * this.ride[r + 3]) / speed), -0.6, 0.6) : 0;
+        close.geometry.getAttribute("motion").setXYZ(close.count, this.ride[r], steer, flags[id] & Flag.parked ? 0 : 1);
         close.setColorAt(close.count++, this.paints[id]);
       }
 
       const bike = kind === MOTORBIKE; // one tail light, and indicators on stalks
       this.offset.makeScale(1, 1, bike ? 0.1 : tailLights[kind].out).setPosition(bike ? -1 : -length / 2 + 0.01, tailLights[kind].height, 0);
-      this.tails.setMatrixAt(id, this.part.multiplyMatrices(this.matrix, this.offset));
+      this.tails.setMatrixAt(id, this.part.multiplyMatrices(this.tilted, this.offset));
       this.tails.setColorAt(id, flags[id] & Flag.braking ? TAIL_ON : TAIL_OFF);
 
       for (const side of [-1, 1]) {
         const lit = blinkOn && (wreck || flags[id] & (side < 0 ? Flag.left : Flag.right)); // a wreck uses both as hazard lights
         if (bike) this.offset.makeScale(0.12, 0.6, 0.5).setPosition(-0.85, 0.75, side * 0.2);
         else this.offset.makeScale(length + 0.06, 1, 1).setPosition(0, 0.66, side * (tailLights[kind].out + 0.05));
-        this.blinkers.setMatrixAt(id * 2 + (side + 1) / 2, lit ? this.part.multiplyMatrices(this.matrix, this.offset) : HIDDEN);
+        this.blinkers.setMatrixAt(id * 2 + (side + 1) / 2, lit ? this.part.multiplyMatrices(this.tilted, this.offset) : HIDDEN);
       }
 
       // Queues glow, and fade slowly, so stop-and-go traffic doesn't flicker.
@@ -211,7 +225,24 @@ class CarMeshes {
       }
     });
     for (const mesh of this.all()) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of this.close) mesh.geometry.getAttribute("motion").needsUpdate = true;
     for (const mesh of [...this.close, this.tails, this.shadows, this.embers, this.mirrors]) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
+
+  /** Rolls a car's wheels on, and says how its body leans: nose down when braking, outward in a turn. */
+  private drive(id: number, poses: Float32Array, delta: number): [pitch: number, roll: number] {
+    const { ride } = this;
+    const [r, k] = [id * 7, id * 4];
+    const way = Math.hypot(poses[k] - ride[r + 4], poses[k + 1] - ride[r + 5]);
+    const turn = poses[k + 3] - ride[r + 6];
+    ride.set([poses[k], poses[k + 1], poses[k + 3]], r + 4);
+    if (way > 15 || delta <= 0) return [0, 0]; // it started a new trip somewhere else
+    const speed = way / delta;
+    ride[r] = (ride[r] + way) % 1000;
+    ride[r + 1] += (speed - ride[r + 1]) * Math.min(1, delta * 8);
+    ride[r + 2] += (speed - ride[r + 2]) * Math.min(1, delta * 2);
+    ride[r + 3] += (Math.atan2(Math.sin(turn), Math.cos(turn)) / delta - ride[r + 3]) * Math.min(1, delta * 5);
+    return [THREE.MathUtils.clamp((ride[r + 1] - ride[r + 2]) * 0.016, -0.026, 0.02), THREE.MathUtils.clamp(-ride[r + 1] * ride[r + 3] * 0.007, -0.03, 0.03)];
   }
 
   /** Smears a pair of lamps over the wet street toward the eye, if they shine that way. */

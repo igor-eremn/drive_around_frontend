@@ -13,9 +13,11 @@ export class MeshBuilder {
   private normal: number[] = [];
   private color: number[] = [];
   private facade: number[] = [];
+  private part: number[] = [];
   private index: number[] = [];
   private rgb = new Map<string, THREE.Color>();
   private mark: [number, number] = [-1, -1];
+  private belongs: P3 = [0, 0, 0];
   private readonly exact: boolean;
 
   /** `exact` keeps every colour, instead of taking the closest material. */
@@ -28,6 +30,13 @@ export class MeshBuilder {
     this.mark = [-1, shine];
     build();
     this.mark = [-1, -1];
+  }
+
+  /** Everything built inside is one part of a car that the shader knows: a wheel, or the cabin. */
+  partOf(part: P3, build: () => void) {
+    this.belongs = part;
+    build();
+    this.belongs = [0, 0, 0];
   }
 
   /** Everything built inside shines at night, or is water. */
@@ -45,6 +54,7 @@ export class MeshBuilder {
     this.normal.push(...n);
     this.color.push(c.r, c.g, c.b);
     this.facade.push(u, v);
+    if (this.exact) this.part.push(...this.belongs);
   }
 
   private triangle(a: number, b: number, c: number, n: P3) {
@@ -222,6 +232,7 @@ export class MeshBuilder {
     g.setAttribute("normal", new THREE.Float32BufferAttribute(this.normal, 3));
     g.setAttribute("color", new THREE.Float32BufferAttribute(this.color, 3));
     g.setAttribute("facade", new THREE.Float32BufferAttribute(this.facade, 2));
+    if (this.exact) g.setAttribute("part", new THREE.Float32BufferAttribute(this.part, 3));
     g.setIndex(this.index);
     return g;
   }

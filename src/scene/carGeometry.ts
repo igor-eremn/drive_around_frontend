@@ -116,6 +116,8 @@ export function buildCar(kind: number, fine: boolean): THREE.BufferGeometry {
     body.cabin(look.cabin);
     body.wheels(name === "Taxi" || name === "Police car" ? "#6f757d" : undefined);
     for (const [x0, x1] of look.doors) body.door(x0, x1);
+    body.lid(look.cabin.at[3] + 0.06, ends.front - 0.06);
+    if (!look.cabin.closed && name !== "Pickup" && look.cabin.at[0] - ends.back > 0.3) body.lid(ends.back + 0.06, look.cabin.at[0] - 0.05);
     dress(m, body, look, ends, fine);
     extras(m, name, body, ends, fine);
   } else if (kind === MOTORBIKE) motorbike(m, fine);
@@ -148,6 +150,13 @@ function dress(m: MeshBuilder, body: CarBody, { body: { low }, lamp, tail, mirro
     body.face("front", 0, 0.05, (lamp[0] + lamp[1]) / 2 - 0.06, (lamp[0] + lamp[1]) / 2 + 0.03, CHROME, 0.018);
     for (const v of [-1, 1]) tube(m, [back + 0.1, low + 0.03, v * (tip - 0.22)], [back - 0.03, low + 0.03, v * (tip - 0.22)], 0.035, 0.035, CHROME, 8);
   });
+  // A bright strip under each lamp, two lenses in it, and a red one across the back.
+  m.marked(3.4, () => {
+    body.patch(front - 0.34, front, lamp[0] - 0.035, lamp[0] - 0.012, LAMP, 0.02);
+    body.face("front", tip - 0.3, tip, lamp[0] - 0.035, lamp[0] - 0.012, LAMP, 0.02);
+  });
+  for (const z of [0.07, 0.17]) body.face("front", tip - z - 0.045, tip - z + 0.005, (lamp[0] + lamp[1]) / 2 - 0.028, (lamp[0] + lamp[1]) / 2 + 0.028, "#8d949e", 0.012);
+  m.marked(0.9, () => body.face("back", 0, tip - 0.3, tail[1] - 0.045, tail[1] - 0.02, "#b3201b", 0.01));
   body.face("front", 0, 0.24, low + 0.2, low + 0.3, PLATE, 0.012);
   body.face("back", 0, 0.24, tail[0] - 0.16, tail[0] - 0.06, PLATE, 0.012);
 }

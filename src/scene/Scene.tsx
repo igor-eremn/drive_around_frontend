@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
 import * as THREE from "three";
@@ -8,6 +8,7 @@ import Cars from "./Cars";
 import CityMesh from "./CityMesh";
 import Life from "./Life";
 import { ClosedStreets, GainsOverlay, JamThread, SelectedLight, SelectedRoute, StreetPicker, TrafficOverlay } from "./Overlays";
+import { setRich } from "./model";
 import { palette } from "./palette";
 import Rain from "./Rain";
 import Signals from "./Signals";
@@ -26,11 +27,12 @@ export default function Scene() {
   const searching = useApp((s) => s.searching);
   const closing = useApp((s) => s.closing);
   const futures = useApp((s) => (s.server?.split ? BOTH : ONE));
-  const [slow, setSlow] = useState(false);
+  const [quality, setQuality] = useState(2); // 2 is everything, 1 has plain surfaces, 0 also fewer pixels and no glow
+  useEffect(() => setRich(quality === 2), [quality]);
 
   return (
     <Canvas
-      dpr={slow ? 1 : SHARP}
+      dpr={quality ? SHARP : 1}
       frameloop={searching ? "never" : "always"}
       camera={{ position: [-250, 560, 720], fov: 38, near: 40, far: 7000 }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
@@ -57,8 +59,8 @@ export default function Scene() {
       />
       {city && (
         <>
-          {/* Slow computers get fewer pixels and no glow. Under 10 fps the tab is just in the background. */}
-          <PerformanceMonitor bounds={() => [40, 60]} onDecline={({ fps }) => fps > 10 && setSlow(true)} />
+          {/* Everyone starts with everything; a computer that cannot keep up steps down until it can. Under 10 fps the tab is just in the background. */}
+          <PerformanceMonitor bounds={() => [40, 60]} onDecline={({ fps }) => fps > 10 && setQuality((q) => Math.max(0, q - 1))} />
           <CityMesh city={city} />
           <Life city={city} />
           {futures.map((future) => (
@@ -80,7 +82,7 @@ export default function Scene() {
       <CameraRig />
       <Dusk />
       <Rain />
-      <Views rich={!slow} />
+      <Views rich={quality > 0} />
     </Canvas>
   );
 }
