@@ -73,7 +73,7 @@ const looks: Record<string, Look> = {
     mirror: 0.66,
   },
   "Sports car": {
-    body: { low: 0.14, radius: 0.35, axles: [-1.3, 1.32], round: 0.7, tip: 0.26, top: [[-2.15, 0.76], [-1.75, 0.86], [-1.2, 0.86], [-0.3, 0.76], [0.8, 0.74], [1.45, 0.72], [2.15, 0.46]] },
+    body: { low: 0.14, radius: 0.35, axles: [-1.3, 1.32], round: 0.7, tip: 0.26, top: [[-2.15, 0.76], [-1.75, 0.86], [-1.2, 0.86], [-0.3, 0.76], [0.8, 0.77], [1.32, 0.81], [1.72, 0.7], [2.15, 0.46]] },
     cabin: { at: [-1.62, -0.5, 0.02, 0.98], height: 1.17, foot: 0.76, roof: 0.52, windows: [[-0.72, 0.62, -0.46, -0.02]] },
     doors: [[-0.55, 0.68]],
     lamp: [0.47, 0.55],
@@ -133,7 +133,7 @@ type Ends = { back: number; front: number; width: number };
 function dress(m: MeshBuilder, body: CarBody, { body: { low }, lamp, tail, mirror }: Look, { back, front }: Ends, fine: boolean) {
   const { tip } = body;
   m.marked(2.4, () => {
-    body.patch(front - 0.3, front, lamp[0], lamp[1], LAMP, 0.024);
+    body.patch(front - 0.3, front, lamp[0], lamp[1], LAMP, 0.03);
     body.face("front", tip - 0.24, tip, lamp[0], lamp[1], LAMP);
   });
   m.marked(0.35, () => {

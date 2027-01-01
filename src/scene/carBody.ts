@@ -170,6 +170,8 @@ export class CarBody {
       };
       const mid = (a + b) / 2;
       this.m.quad(at(a, false), at(b, false), at(b, true), at(a, true), [-Math.cos(mid), -Math.sin(mid), 0], SEAM);
+      const [[xa, ya, z], [xb, yb]] = [at(a, true), at(b, true)]; // and the wall behind the wheel, or you could look through the car
+      this.m.quad([xa, this.spec.low, z], [xb, this.spec.low, z], [xb, yb, z], [xa, ya, z], [0, 0, v], SEAM);
     }
   }
 
