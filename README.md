@@ -27,6 +27,7 @@ use another address, set `VITE_BACKEND_WS_URL` (default `ws://localhost:8080/ws`
 | Right-drag, or Q and E | Turn |
 | Flat map, or look straight down | Turn the city into a plan with street names |
 | Night | Switch between the night and the white model by day |
+| Rain | Start or stop it. Streets shine, drivers go slower and brake earlier |
 | Pause, 1× to 8× | Stop time, or speed it up |
 | Show traffic | Colour streets from green (free) to red (jammed) |
 | Traffic settings | Number of cars, how many drivers avoid jams, and crashes per hour |
@@ -71,6 +72,7 @@ flowchart LR
   left half with one side visible and the right half with the other, from the same camera. A followed car is followed in both, wherever it is.
 - **Light trails:** a texture remembers where every car was, 30 points over 9 seconds. The graphics card builds all 2,000 ribbons from it in one draw call.
 - **Night:** `glowMap` paints every street lamp's light on the ground once, from above. The shader in `model.ts` adds moonlight, windows and reflections in the water.
+- **Rain:** the same shader makes streets dark and lets them mirror the street lamps, most of all in puddles. The lamps of every car get a long smear toward the camera, and 7,000 drops fall around it.
 
 ## Structure
 
@@ -78,7 +80,7 @@ flowchart LR
 |---|---|
 | `src/net/` | Connection, message decoding, and smooth playback between server frames |
 | `src/city/` | Types for the city, and paths sampled by distance |
-| `src/scene/` | Everything in 3D. `*Geometry.ts` files build meshes; `.tsx` files show them. `model.ts` is the look by day and night, `Trails.tsx` the streaks, `Side.tsx` the two cities, `CameraRig.tsx` the cameras |
+| `src/scene/` | Everything in 3D. `*Geometry.ts` files build meshes; `.tsx` files show them. `model.ts` is the look by day and night, `Trails.tsx` the streaks, `Rain.tsx` the drops, `Side.tsx` the two cities, `CameraRig.tsx` the cameras |
 | `src/ui/` | Cards and charts. `history.ts` remembers the numbers for them, `compare.ts` words the results |
 | `src/languages/` | The language city, on its own |
 | `src/store.ts` | Shared state. Car positions stay out of it: they change every frame |

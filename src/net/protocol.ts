@@ -7,6 +7,7 @@ export type ServerState = {
   navigation: number;
   /** A trained network runs the lights, not the timer. */
   learned: boolean;
+  rain: boolean;
   /** Per hour of city time, except during a comparison. */
   crashes: number;
   cars: number;
@@ -155,7 +156,7 @@ export type ServerMessage =
   | { type: "junction"; data: { future: Future; about: Junction } }
   | { type: "notice"; data: string };
 
-export type Command = "watch" | "watchLight" | "speed" | "paused" | "navigation" | "cars" | "restart" | "close" | "reopen" | "splitClose" | "splitLights" | "splitTraining" | "lights" | "keep" | "crash" | "crashes";
+export type Command = "watch" | "watchLight" | "speed" | "paused" | "navigation" | "cars" | "restart" | "close" | "reopen" | "splitClose" | "splitLights" | "splitTraining" | "lights" | "keep" | "crash" | "crashes" | "rain";
 
 export const Flag = { parked: 1, braking: 2, left: 4, right: 8, waiting: 16, jammed: 32, crashed: 64, siren: 128 } as const;
 

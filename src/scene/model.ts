@@ -15,6 +15,10 @@ export const model = {
   focus: { value: new THREE.Vector2() },
   /** 0 is the model by day, 1 the city at night. */
   night: { value: 1 },
+  /** 0 is a dry street, 1 a wet one that reflects. */
+  wet: { value: 0 },
+  /** Seconds of rain so far, for the drops. */
+  time: { value: 0 },
   /** Where street lamps light the ground, seen from above. */
   glow: { value: null as THREE.Texture | null },
   /** Building heights seen from above, for soft shading between them. */
@@ -54,7 +58,7 @@ varying vec2 vFacade;
 varying vec3 vModelPos;
 varying vec3 vModelNormal;
 varying float vRise;
-uniform float uNight;
+uniform float uNight, uWet, uTime;
 uniform sampler2D uGlow;
 uniform sampler2D uHeights;
 
@@ -93,6 +97,37 @@ vec3 mirrored(vec3 at, vec3 facing, float night) {
   vec3 lamps = vec3(0.0);
   for (int i = 1; i <= 3; i++) lamps += lampsAt(at.xz + way.xz * float(i * i) * 2.2);
   return (mix(vec3(0.012, 0.012, 0.018), vec3(0.03, 0.05, 0.12), up) + lamps * vec3(1.0, 0.5, 0.2) * 0.55 * smoothstep(-0.2, 0.25, way.y)) * (edge * 1.6 + 0.05);
+}
+
+// A wet street: darker, and a blurred mirror, most of all in puddles and far
+// along the view. Grass only gets dark.
+vec3 inRain(vec3 c, vec3 base, vec3 at) {
+  vec3 eye = normalize(at - cameraPosition);
+  vec2 away = normalize(eye.xz + 1e-4);
+  float grass = clamp((base.g - max(base.r, base.b)) * 14.0, 0.0, 1.0);
+  float puddle = smoothstep(0.53, 0.58, worn(at.xz * 0.13) * 0.6 + worn(at.xz * 0.47) * 0.4);
+  float close = 1.0 - smoothstep(25.0, 90.0, distance(cameraPosition, at));
+  float ring = 0.0;
+  if (close > 0.0) { // drops landing
+    vec2 cell = floor(at.xz * 1.4);
+    float age = fract(uTime * 1.5 + hash(cell));
+    float far = distance(fract(at.xz * 1.4), 0.3 + 0.4 * vec2(hash(cell + 3.1), hash(cell + 7.7)));
+    ring = (1.0 - smoothstep(0.02, 0.06, abs(far - age * 0.3))) * (1.0 - age) * close;
+  }
+  float mirror = (0.22 + 0.78 * pow(1.0 - max(-eye.y, 0.0), 2.0)) * mix(0.42, 1.25, puddle) * (1.0 - 0.9 * grass) * (1.0 + ring * 0.9);
+  vec3 lamps = vec3(0.0);
+  float walls = 0.0;
+  for (int i = 0; i < 5; i++) {
+    float reach = 2.0 + float(i * i) * 2.4 + float(i) * 2.0;
+    vec2 spot = at.xz + away * reach;
+    vec3 lamp = lampsAt(spot);
+    lamps += lamp * lamp * (1.0 - float(i) * 0.16);
+    walls += step(0.04, textureLod(uHeights, spot / ${(HALF * 2).toFixed(1)} + 0.5, 1.0).r) * 0.2;
+  }
+  vec3 dark = vec3(0.012, 0.022, 0.052) + lamps * vec3(1.0, 0.45, 0.15) * 0.62 + vec3(1.0, 0.58, 0.28) * walls * 0.16;
+  vec3 grey = mix(vec3(0.62, 0.66, 0.70), vec3(0.26, 0.26, 0.27), walls);
+  vec3 seen = mix(grey * 0.62, dark, uNight);
+  return c * mix(0.55, 0.48, uNight) * (1.0 - 0.45 * puddle * (1.0 - grass)) + seen * mirror;
 }
 
 // Facades carry metres along and up the wall. Below zero they are marks:
@@ -154,7 +189,7 @@ export function modelMaterial(options: Options = {}, base: THREE.MeshLambertMate
   const plan = options.plan ? new THREE.Color(options.plan) : null;
   material.customProgramCacheKey = () => JSON.stringify(options);
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uRise: model.rise, uFocus: model.focus, uHeights: model.heights, uNight: model.night, uGlow: model.glow });
+    Object.assign(shader.uniforms, { uRise: model.rise, uFocus: model.focus, uHeights: model.heights, uNight: model.night, uGlow: model.glow, uWet: model.wet, uTime: model.time });
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>${VERTEX_HEAD}`)
       .replace(
@@ -208,6 +243,12 @@ export function modelMaterial(options: Options = {}, base: THREE.MeshLambertMate
         if (vFacade.x > -1.5 && vFacade.y > 0.0) outgoingLight += mirrored(vModelPos, normalize(vModelNormal), 0.0) * vFacade.y;` : ""}
         outgoingLight = mix(flatColor, outgoingLight, vRise);
         if (uNight > 0.0) outgoingLight = mix(outgoingLight, atNight(diffuseColor.rgb, vModelPos, normalize(vModelNormal), sky, ${options.floors ? options.floors.toFixed(2) : "3.2"}, ${options.vivid ? "1.0" : "0.0"}), uNight);
+        if (uWet > 0.0) {
+          ${options.vivid ? "" : "if (vModelNormal.y > 0.9 && vModelPos.y < 12.0 && vFacade.x > -1.5) outgoingLight = mix(outgoingLight, inRain(outgoingLight, diffuseColor.rgb, vModelPos), uWet * vRise);"}
+          outgoingLight *= 1.0 - 0.22 * uWet * (1.0 - uNight) * vRise; // no sun
+          float mist = 1.0 - exp(-max(distance(cameraPosition, vModelPos) - 150.0, 0.0) / 2600.0);
+          outgoingLight = mix(outgoingLight, mix(vec3(0.50, 0.53, 0.56), vec3(0.010, 0.016, 0.034), uNight), mist * 0.55 * uWet * vRise);
+        }
         #include <opaque_fragment>`,
       );
   };

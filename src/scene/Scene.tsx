@@ -9,6 +9,7 @@ import CityMesh from "./CityMesh";
 import Life from "./Life";
 import { ClosedStreets, GainsOverlay, JamThread, SelectedLight, SelectedRoute, StreetPicker, TrafficOverlay } from "./Overlays";
 import { palette } from "./palette";
+import Rain from "./Rain";
 import Signals from "./Signals";
 import { Side, Views } from "./Side";
 import Trails, { Dusk } from "./Trails";
@@ -76,6 +77,7 @@ export default function Scene() {
       )}
       <CameraRig />
       <Dusk />
+      <Rain />
       <Views />
     </Canvas>
   );

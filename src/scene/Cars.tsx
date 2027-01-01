@@ -15,6 +15,7 @@ const GROUND = new THREE.Color("#1e2024");
 const JAM = new THREE.Color("#ff1f3d");
 const TAIL_ON = new THREE.Color("#ff2414");
 const HOT = new THREE.Color("#ff1a0a");
+const HEADLIGHT = new THREE.Color("#ffdca8");
 const CLOSE = 100; // metres from the camera within which cars have every detail
 const MOST_CLOSE = 64; // of each kind
 const SKEW = 0.3; // radians a wreck stands across its lane
@@ -30,6 +31,7 @@ class CarMeshes {
   private readonly shadows: THREE.InstancedMesh;
   private readonly beams: THREE.InstancedMesh; // headlights on the road, at night
   private readonly embers: THREE.InstancedMesh; // red light around cars that brake or stand, at night
+  private readonly mirrors: THREE.InstancedMesh; // tail lights, then headlights, on a wet street
   private readonly beacons: THREE.InstancedMesh; // two per ambulance and police car
   private readonly flashes: THREE.InstancedMesh; // their light on the street
   private readonly rescuers: number[];
@@ -88,6 +90,8 @@ class CarMeshes {
     this.beams = new THREE.InstancedMesh(shade, new THREE.MeshBasicMaterial({ map: beam(), color: "#ffe2b0", ...light }), kinds.length);
     this.embers = new THREE.InstancedMesh(shade, new THREE.MeshBasicMaterial({ map: halo(), ...light }), kinds.length);
     kinds.forEach((_, id) => this.embers.setColorAt(id, HOT));
+    this.mirrors = new THREE.InstancedMesh(shade, new THREE.MeshBasicMaterial({ map: smear(), ...light }), kinds.length * 2);
+    this.mirrors.setColorAt(0, HOT); // makes room for colours
     this.flashes = new THREE.InstancedMesh(shade, new THREE.MeshBasicMaterial({ map: halo(), color: "#17357f", ...light }), this.rescuers.length);
 
     for (const mesh of this.all()) {
@@ -99,7 +103,7 @@ class CarMeshes {
   }
 
   private others() {
-    return [this.shadows, this.embers, this.beams, this.flashes, this.tails, this.blinkers, this.beacons];
+    return [this.shadows, this.embers, this.beams, this.mirrors, this.flashes, this.tails, this.blinkers, this.beacons];
   }
 
   private all() {
@@ -111,13 +115,15 @@ class CarMeshes {
     this.drawn = count;
     this.bodies.forEach((mesh, kind) => (mesh.count = this.kinds.slice(0, count).filter((k) => k === kind).length));
     for (const mesh of [this.tails, this.shadows, this.beams, this.embers]) mesh.count = count;
-    this.blinkers.count = count * 2;
+    this.blinkers.count = this.mirrors.count = count * 2;
   }
 
   update(time: number, delta: number, eye: THREE.Vector3) {
     const { poses, flags, count } = this.playback;
     const blinkOn = time % 0.8 < 0.45;
     const night = model.night.value;
+    const wet = model.wet.value * (0.2 + 0.8 * night);
+    this.mirrors.visible = wet > 0.01;
     this.beams.visible = this.embers.visible = night > 0.01;
     (this.beams.material as THREE.MeshBasicMaterial).opacity = night * 0.5;
     if (count !== this.drawn) this.show(count);
@@ -163,7 +169,13 @@ class CarMeshes {
         const red = parked ? 0 : flags[id] & Flag.waiting ? 0.34 + glow * 0.5 : flags[id] & Flag.braking ? 0.2 : 0.07;
         this.offset.makeScale(7 + glow * 5, 1, width + 4 + glow * 4).setPosition(-length / 2 - 0.6, 0.05, 0);
         this.embers.setMatrixAt(id, red ? this.part.multiplyMatrices(this.matrix, this.offset) : HIDDEN);
-        this.embers.setColorAt(id, this.shade.copy(HOT).multiplyScalar(red * night));
+        this.embers.setColorAt(id, this.shade.copy(HOT).multiplyScalar(red * night * (1 - 0.65 * model.wet.value)));
+      }
+      if (wet > 0.01) {
+        const off = flags[id] & Flag.parked || wreck;
+        const red = flags[id] & (Flag.waiting | Flag.braking) ? 0.6 : 0.25;
+        this.reflect(id * 2, poses, k, -length / 2, width, eye, off ? 0 : red * wet, HOT);
+        this.reflect(id * 2 + 1, poses, k, length / 2, width, eye, off ? 0 : 0.6 * wet, HEADLIGHT);
       }
     }
     this.rescuers.forEach((id, i) => {
@@ -181,7 +193,23 @@ class CarMeshes {
       }
     });
     for (const mesh of this.all()) mesh.instanceMatrix.needsUpdate = true;
-    for (const mesh of [...this.close, this.tails, this.shadows, this.embers]) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    for (const mesh of [...this.close, this.tails, this.shadows, this.embers, this.mirrors]) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
+
+  /** Smears a pair of lamps over the wet street toward the eye, if they shine that way. */
+  private reflect(at: number, poses: Float32Array, k: number, along: number, width: number, eye: THREE.Vector3, power: number, color: THREE.Color) {
+    const [cos, sin] = [Math.cos(poses[k + 3]), Math.sin(poses[k + 3])];
+    const [x, z] = [poses[k] + cos * along, poses[k + 1] + sin * along];
+    const far = Math.hypot(eye.x - x, eye.z - z) || 1;
+    const facing = ((eye.x - x) * cos + (eye.z - z) * sin) / far * Math.sign(along);
+    const shine = power * THREE.MathUtils.smoothstep(facing, 0.05, 0.6);
+    if (shine < 0.01) return this.mirrors.setMatrixAt(at, HIDDEN);
+    // The lower the eye, the longer the smear.
+    const long = Math.min(4 + (14 * far) / (far + 2.5 * Math.max(eye.y - poses[k + 2], 1)), far);
+    const turn = Math.atan2(-(eye.z - z), eye.x - x);
+    this.part.makeRotationY(turn).setPosition(x + ((eye.x - x) / far) * long * 0.5, poses[k + 2] + 0.06, z + ((eye.z - z) / far) * long * 0.5);
+    this.mirrors.setMatrixAt(at, this.part.multiply(this.offset.makeScale(long, 1, width * (0.45 + 0.75 * facing))));
+    this.mirrors.setColorAt(at, this.shade.copy(color).multiplyScalar(shine));
   }
 
   dispose() {
@@ -241,6 +269,19 @@ const halo = () =>
     for (const [at, v] of [[0, 255], [0.3, 130], [0.65, 32], [1, 0]]) fade.addColorStop(at, `rgb(${v},${v},${v})`);
     ctx.fillStyle = fade;
     ctx.fillRect(0, 0, 128, 128);
+  });
+
+/** Two lamps smeared along a wet street, from left to right. */
+const smear = () =>
+  painted((ctx) => {
+    ctx.globalCompositeOperation = "lighter";
+    ctx.filter = "blur(6px)";
+    for (const y of [38, 90]) {
+      const fade = ctx.createLinearGradient(0, 0, 124, 0);
+      for (const [at, v] of [[0, 0], [0.1, 235], [0.35, 120], [0.7, 35], [1, 0]]) fade.addColorStop(at, `rgb(${v},${v},${v})`);
+      ctx.fillStyle = fade;
+      ctx.fillRect(4, y - 11, 118, 22);
+    }
   });
 
 function softSquare() {

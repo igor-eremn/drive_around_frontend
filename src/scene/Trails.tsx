@@ -214,9 +214,10 @@ export function Dusk() {
   useFrame(({ scene }, delta) => {
     const goal = useApp.getState().night ? 1 : 0;
     model.night.value += THREE.MathUtils.clamp(goal - model.night.value, -delta / 1.4, delta / 1.4);
-    if (scene.background instanceof THREE.Color) scene.background.lerpColors(DAY, NIGHT, model.night.value);
+    if (scene.background instanceof THREE.Color) scene.background.lerpColors(DAY, NIGHT, model.night.value).lerp(CLOUDS, model.wet.value * (1 - model.night.value) * 0.8);
   });
   return null;
 }
 const DAY = new THREE.Color("#c3c6c8");
 const NIGHT = new THREE.Color("#0a1024");
+const CLOUDS = new THREE.Color("#8d9296");

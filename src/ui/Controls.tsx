@@ -40,6 +40,9 @@ export function PlaybackBar() {
       <button type="button" aria-pressed={night} onClick={() => useApp.setState({ night: !night })}>
         Night
       </button>
+      <button type="button" aria-pressed={server.rain} onClick={() => send("rain", server.rain ? 0 : 1)}>
+        Rain
+      </button>
       <StreetsButton />
       {!server.split && (
         <button type="button" aria-pressed={server.learned} onClick={() => send("lights", server.learned ? 0 : 1)}>
