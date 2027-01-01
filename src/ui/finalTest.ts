@@ -1,9 +1,9 @@
-/** Average wait per trip in seconds, over the 10 runs of the fourth final test (docs/learning-lights.md). */
+/** Average wait per trip in seconds, over the 10 runs of the fifth final test (docs/learning-lights.md). */
 const RESULTS = [
-  { cars: 300, timer: 38, learned: 14 },
-  { cars: 1000, timer: 122, learned: 80 },
-  { cars: 1500, timer: 183, learned: 134 },
-  { cars: 2000, timer: 234, learned: 182 },
+  { cars: 300, timer: 39, learned: 15 },
+  { cars: 1000, timer: 127, learned: 86 },
+  { cars: 1500, timer: 188, learned: 140 },
+  { cars: 2000, timer: 237, learned: 185 },
 ];
 
 /** What the final test found, for the number of cars nearest to this one. */
